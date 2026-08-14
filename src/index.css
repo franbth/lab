@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@theme {
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --color-void: #0a0a0a;
+  --color-panel: #111111;
+  --color-phos: #ff6a00;
+  --color-phos-hot: #ff8a1a;
+  --color-ink: #e8d5c4;
+  --color-muted: #8a7a6a;
+  --color-line: #2a2018;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background: var(--color-void);
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+}
+
+body {
+  margin: 0;
+}
+
+::selection {
+  background: var(--color-phos);
+  color: var(--color-void);
+}
+
+.scanlines {
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgb(255 106 0 / 0.035) 0px,
+    rgb(255 106 0 / 0.035) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+.crt-glow {
+  box-shadow:
+    0 0 0 1px rgb(255 106 0 / 0.25),
+    0 0 24px rgb(255 106 0 / 0.08);
+}

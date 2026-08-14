@@ -1,0 +1,14 @@
+---
+description: TERM://SIGNAL aesthetic — phosphor terminal, reactive wave, analog oscilloscope
+globs: src/**/*.{ts,tsx,css}
+alwaysApply: false
+---
+
+# Lab aesthetic
+
+- Phosphor orange on near-black. No rainbow accents, no emoji, no corporate cards.
+- Copy in Spanish; chrome labels in English (`TERM://SIGNAL`, `SYS`, `CH`, `IDLE`).
+- Do not put mindreader product copy on the home. It can appear as one LAB row.
+- Animate with Anime.js v4 inside `createScope` and always `revert()` on unmount.
+- The 3D object is a phosphor blueprint of an analog oscilloscope (line art), not a realistic metal model. It rotates and separates on scroll.
+- Waveform parameters live on the `signal` object, not in React state.
