@@ -3,6 +3,7 @@ import { DarkroomStub } from "./components/DarkroomStub"
 import { LabIndex } from "./components/LabIndex"
 import { Oscilloscope } from "./components/Oscilloscope"
 import { TerminalChrome } from "./components/TerminalChrome"
+import { Tuner } from "./components/Tuner"
 import { Uplink } from "./components/Uplink"
 import { Waveform } from "./components/Waveform"
 
@@ -15,6 +16,7 @@ export default function App() {
         <Oscilloscope />
         <BootSequence />
         <LabIndex />
+        <Tuner />
         <DarkroomStub />
         <Uplink />
       </main>
