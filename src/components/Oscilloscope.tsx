@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import * as THREE from "three"
 import { animate, createScope, createTimeline, onScroll } from "animejs"
 import "animejs/adapters/three"
@@ -7,8 +7,8 @@ import {
   KNOB_TRAVEL,
   type ScopeControlId,
 } from "../lib/createOscilloscope"
-import { crtGridAlpha, crtWarp, engageTriggerHold, sampleWave, signal, type WaveShape } from "../lib/waveBus"
-import { ensureTone, syncTone } from "../lib/toneEngine"
+import { crtGridAlpha, crtWarp, emitWave, engageTriggerHold, sampleWave, signal, type WaveShape } from "../lib/waveBus"
+import { ensureTone, isToneAudible, onToneAudible, syncTone, toggleToneAudible } from "../lib/toneEngine"
 
 const SHAPES: WaveShape[] = ["sine", "square", "triangle", "saw"]
 const MODE_NUB_X = [-0.255, -0.085, 0.085, 0.255]
@@ -127,6 +127,9 @@ function paintCrt(ctx: CanvasRenderingContext2D, width: number, height: number) 
 export function Oscilloscope() {
   const trackRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [audible, setAudible] = useState(() => isToneAudible())
+
+  useEffect(() => onToneAudible(() => setAudible(isToneAudible())), [])
 
   useEffect(() => {
     const track = trackRef.current
@@ -469,11 +472,29 @@ export function Oscilloscope() {
       {/* Pin ~60% scroll progress; then scope scrolls up naturally while animation runs 60→100% */}
       <div className="scope-pin h-[201vh]">
         <div className="sticky top-10 z-10 flex h-[calc(100vh-6.5rem)] flex-col">
-          <div className="flex items-baseline justify-between px-4 pt-4 md:px-8">
+          <div className="flex items-center justify-between gap-3 px-4 pt-4 md:px-8">
             <p className="text-[11px] tracking-[0.22em] text-phos uppercase">SCOPE</p>
-            <p className="text-[11px] tracking-[0.16em] text-muted uppercase">
-              live · drag knobs / sliders
-            </p>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                className={
+                  audible
+                    ? "border border-phos bg-phos px-3 py-1 text-[11px] tracking-[0.18em] text-void uppercase"
+                    : "border border-phos/40 px-3 py-1 text-[11px] tracking-[0.18em] text-phos uppercase hover:border-phos hover:bg-phos hover:text-void"
+                }
+                onMouseEnter={() => emitWave("hover")}
+                onMouseLeave={() => emitWave("idle")}
+                onClick={() => {
+                  emitWave("commit")
+                  void toggleToneAudible()
+                }}
+              >
+                {audible ? "AUD ON" : "AUD OFF"}
+              </button>
+              <p className="hidden text-[11px] tracking-[0.16em] text-muted uppercase sm:inline">
+                live · drag knobs / sliders
+              </p>
+            </div>
           </div>
           <canvas ref={canvasRef} className="block min-h-0 w-full flex-1" />
         </div>
