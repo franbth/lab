@@ -144,11 +144,19 @@ export function Oscilloscope() {
     const crtMap = new THREE.CanvasTexture(crtCanvas)
     crtMap.colorSpace = THREE.SRGBColorSpace
 
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: true,
-      alpha: true,
-    })
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: window.innerWidth > 720,
+        alpha: true,
+        powerPreference: "default",
+        failIfMajorPerformanceCaveat: false,
+      })
+    } catch {
+      crtMap.dispose()
+      return
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.setClearColor(0x000000, 0)
     renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -410,7 +418,7 @@ export function Oscilloscope() {
         if (canvas.hasPointerCapture(event.pointerId)) {
           canvas.releasePointerCapture(event.pointerId)
         }
-        canvas.style.touchAction = ""
+        canvas.style.touchAction = "pan-y"
         canvas.style.cursor = pickControl(event) ? "pointer" : "default"
 
         const stops = sliderStops(id)
@@ -433,6 +441,7 @@ export function Oscilloscope() {
         if (!moved) handleClick(id)
       }
 
+      canvas.style.touchAction = "pan-y"
       canvas.addEventListener("pointerdown", onPointerDown)
       canvas.addEventListener("pointermove", onPointerMove)
       canvas.addEventListener("pointerup", onPointerUp)
@@ -470,8 +479,8 @@ export function Oscilloscope() {
   return (
     <section ref={trackRef} className="scope-track relative">
       {/* Pin ~60% scroll progress; then scope scrolls up naturally while animation runs 60→100% */}
-      <div className="scope-pin h-[201vh]">
-        <div className="sticky top-10 z-10 flex h-[calc(100vh-6.5rem)] flex-col">
+      <div className="scope-pin">
+        <div className="scope-stage sticky top-10 z-10 flex flex-col">
           <div className="flex items-center justify-between gap-3 px-4 pt-4 md:px-8">
             <p className="text-[11px] tracking-[0.22em] text-phos uppercase">SCOPE</p>
             <div className="flex items-center gap-3">

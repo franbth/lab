@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
-    "lint": "oxlint",
+    "build": "tsc -b && vite build && node scripts/sync-site.mjs",
+    "lint": "oxlint src",
     "preview": "vite preview"
   },
   "dependencies": {

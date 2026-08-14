@@ -20,6 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Use GitHub Actions as Pages source
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --method PUT "repos/${{ github.repository }}/pages" -f build_type=workflow
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/setup-node@v4
@@ -32,7 +39,7 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          BASE_PATH: /${{ github.event.repository.name }}/
+          BASE_PATH: ./
 
       - uses: actions/upload-pages-artifact@v3
         with:

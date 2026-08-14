@@ -2,6 +2,8 @@
 
 Landing personal de Francisco: terminal retro, onda senoidal reactiva, osciloscopio analógico 3D que se desarma al scrollear.
 
+Sitio: [franbth.github.io/lab](https://franbth.github.io/lab/)
+
 ```powershell
 npm install
 npm run dev
