@@ -16,9 +16,27 @@ let noise: Tone.Noise | null = null
 let output: Tone.Gain | null = null
 let started = false
 let starting: Promise<void> | null = null
+let audible = false
+
+const audListeners = new Set<() => void>()
 
 export function isToneLive() {
   return started
+}
+
+export function isToneAudible() {
+  return audible
+}
+
+export function onToneAudible(listener: () => void) {
+  audListeners.add(listener)
+  return () => {
+    audListeners.delete(listener)
+  }
+}
+
+function notifyAud() {
+  for (const listener of audListeners) listener()
 }
 
 export function ensureTone() {
@@ -26,6 +44,18 @@ export function ensureTone() {
   if (starting) return starting
   starting = boot()
   return starting
+}
+
+export async function setToneAudible(on: boolean) {
+  if (on) await ensureTone()
+  audible = on
+  syncTone()
+  notifyAud()
+}
+
+export async function toggleToneAudible() {
+  await setToneAudible(!audible)
+  return audible
 }
 
 async function boot() {
@@ -62,7 +92,7 @@ function resolveType(): OscType {
 export function syncTone() {
   if (!osc || !noise) return
 
-  const live = Boolean(signal.power && signal.connected && signal.coupling !== 0)
+  const live = Boolean(audible && signal.connected && signal.coupling !== 0)
   const nextType = resolveType()
   if (osc.type !== nextType) osc.type = nextType
 
@@ -72,11 +102,13 @@ export function syncTone() {
   const width = osc.width
   if (width) width.value = 0.5
 
+  if (output) output.gain.value = audible ? 0.16 : 0
+
   noise.volume.value = live
     ? -42 + signal.noise * 20 + (signal.extTrig ? 10 : 0) + (signal.compensate > 0 ? 6 : 0)
     : -Infinity
 
-  osc.volume.value = live ? -6 : -Infinity
+  osc.volume.value = live ? -8 + (signal.amp / 48) * 4 : -Infinity
 }
 
 export function getOutput() {
