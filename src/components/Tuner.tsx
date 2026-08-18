@@ -20,11 +20,7 @@ import {
   beginLogin,
   consumeCallback,
   clearTokens,
-  envClientIdLocked,
-  getClientId,
   isLinked,
-  redirectUri,
-  setClientId,
 } from "../lib/spotifyAuth"
 import {
   voiceFromTrack,
@@ -70,10 +66,8 @@ export function Tuner() {
 
   const [linked, setLinked] = useState(() => isLinked())
   const [status, setStatus] = useState<Status>(() => (isLinked() ? "lost" : "standby"))
-  const [clientDraft, setClientDraft] = useState(() => getClientId())
   const [now, setNow] = useState<NowPlaying | null>(null)
   const [error, setError] = useState("")
-  const [redirect, setRedirect] = useState("")
   const [analysisSync, setAnalysisSync] = useState<AnalysisSync>("estimate")
   const [mic, setMic] = useState(false)
   const [micState, setMicState] = useState<"off" | "live" | "denied">("off")
@@ -157,8 +151,6 @@ export function Tuner() {
   )
 
   useEffect(() => {
-    setRedirect(redirectUri())
-
     let cancelled = false
     const params = new URLSearchParams(window.location.search)
     if (params.get("code") || params.get("error")) setStatus("handshake")
@@ -245,12 +237,6 @@ export function Tuner() {
 
   const arm = async () => {
     setError("")
-    if (!envClientIdLocked()) setClientId(clientDraft)
-    if (!getClientId()) {
-      setError("client id")
-      setStatus("nak")
-      return
-    }
     emitWave("commit")
     try {
       await beginLogin()
@@ -362,7 +348,6 @@ export function Tuner() {
     </div>
   )
 
-  const lockedId = envClientIdLocked()
   const palette = useAlbumPalette(now?.artUrl, true)
   const voice = playbackRef.current.voice
 
@@ -467,7 +452,7 @@ export function Tuner() {
                     : error === "no device"
                       ? "SYS.NO DEVICE · OPEN SPOTIFY APP"
                       : error === "auth"
-                        ? "SYS.SESSION EXPIRED · ARM RECEIVER"
+                        ? "SYS.SESSION EXPIRED · CONECTAR SPOTIFY"
                         : `SYS.${error}`
                 }
                 scrambleKey={`${scrambleSignal}-err-${error}`}
@@ -476,22 +461,6 @@ export function Tuner() {
               />
             ) : null}
           </div>
-
-          {!linked && !lockedId ? (
-            <label className="viz-glass mt-6 block rounded-sm p-4">
-              <span className="text-[11px] tracking-[0.16em] text-viz-muted uppercase">
-                Client ID
-              </span>
-              <input
-                value={clientDraft}
-                onChange={(e) => setClientDraft(e.target.value)}
-                spellCheck={false}
-                autoComplete="off"
-                placeholder="spotify developer dashboard"
-                className="viz-input mt-2 w-full px-3 py-2 text-sm"
-              />
-            </label>
-          ) : null}
 
           <div className="mt-5 flex flex-wrap gap-3">
             {linked ? (
@@ -506,13 +475,13 @@ export function Tuner() {
             ) : (
               <button
                 type="button"
-                className="viz-btn px-3 py-2 text-[11px] tracking-[0.18em] uppercase"
+                className="viz-btn viz-btn-spotify px-4 py-2.5 text-[11px] tracking-[0.14em] uppercase"
                 onClick={() => {
                   void arm()
                 }}
-                title="Inicia OAuth con Spotify y guarda tokens en localStorage"
+                title="Abre Spotify para iniciar sesión con tu cuenta"
               >
-                arm receiver
+                conectar con spotify
               </button>
             )}
             <button
@@ -529,9 +498,16 @@ export function Tuner() {
             </button>
           </div>
 
+          {!linked ? (
+            <p className="mt-3 max-w-md text-[10px] leading-relaxed tracking-[0.06em] text-viz-muted">
+              Te lleva a Spotify para entrar con tu mail y contraseña. No tenés que pegar
+              Client ID ni configurar nada.
+            </p>
+          ) : null}
+
           {linked ? (
             <p className="mt-4 text-[10px] tracking-[0.14em] text-viz-muted uppercase">
-              Enlace guardado · remoto a app Spotify (Premium) · cut link + arm si control denied
+              Enlace guardado · remoto a app Spotify (Premium) · cut link + conectar si control denied
             </p>
           ) : null}
         </div>
@@ -603,7 +579,7 @@ export function Tuner() {
               <p className="text-sm text-viz-muted">
                 {linked
                   ? "Nada en el aire. Abrí Spotify en desktop o teléfono y dale play."
-                  : "Sin enlace. Armá el receptor y autorizá en Spotify."}
+                  : "Sin enlace. Tocá conectar con Spotify e iniciá sesión en la página de Spotify."}
               </p>
               {linked ? (
                 <div className="mt-4 flex w-32 flex-col items-center md:w-40">
@@ -626,13 +602,6 @@ export function Tuner() {
             />
           </p>
         </div>
-
-        {!lockedId ? (
-          <p className="pointer-events-auto max-w-xl text-[10px] leading-relaxed tracking-[0.04em] text-viz-muted/80">
-            Redirect URI: {redirect || "…"} · scopes user-read-currently-playing,
-            user-read-playback-state, user-modify-playback-state
-          </p>
-        ) : null}
       </section>
     </div>
   )

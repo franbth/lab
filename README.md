@@ -20,5 +20,4 @@ La sección **TUNER** lee [Currently Playing](https://developer.spotify.com/docu
    - `http://127.0.0.1:5173/` (Spotify no acepta `localhost`)
    - `https://franbth.github.io/lab/`
 3. Scopes: `user-read-currently-playing`, `user-read-playback-state`, `user-modify-playback-state`.
-4. Pegá el Client ID en TUNER, o definí `VITE_SPOTIFY_CLIENT_ID` en `.env.local` (ver `.env.example`).
-5. **ARM RECEIVER**, autorizá, dale play en Spotify. Controles **prev / play / pause / next** en TUNER (remoto al dispositivo Spotify activo; requiere Premium).
+4. **ARM RECEIVER** — OAuth con tu cuenta Spotify (no hace falta Client ID). Controles remotos requieren Premium.

@@ -1,4 +1,5 @@
-const CLIENT_KEY = "term.signal.spotify.clientId"
+import { spotifyClientId } from "./spotifyApp"
+
 const TOKEN_KEY = "term.signal.spotify.tokens"
 const VERIFIER_KEY = "term.signal.spotify.verifier"
 const STATE_KEY = "term.signal.spotify.state"
@@ -22,27 +23,7 @@ export function redirectUri() {
 }
 
 export function getClientId() {
-  const fromEnv = import.meta.env.VITE_SPOTIFY_CLIENT_ID?.trim()
-  if (fromEnv) return fromEnv
-  try {
-    return localStorage.getItem(CLIENT_KEY)?.trim() ?? ""
-  } catch {
-    return ""
-  }
-}
-
-export function setClientId(id: string) {
-  const next = id.trim()
-  try {
-    if (next) localStorage.setItem(CLIENT_KEY, next)
-    else localStorage.removeItem(CLIENT_KEY)
-  } catch {
-    /* private mode */
-  }
-}
-
-export function envClientIdLocked() {
-  return Boolean(import.meta.env.VITE_SPOTIFY_CLIENT_ID?.trim())
+  return spotifyClientId()
 }
 
 export function readTokens(): SpotifyTokens | null {
