@@ -57,6 +57,7 @@ function meter(progress: number, duration: number) {
 }
 
 export function Tuner() {
+  const shellRef = useRef<HTMLDivElement>(null)
   const rootRef = useRef<HTMLElement>(null)
   const playbackRef = useRef<{
     now: NowPlaying | null
@@ -238,7 +239,10 @@ export function Tuner() {
   }, [getFrame])
 
   useEffect(() => {
-    const onChange = () => setFullscreen(Boolean(document.fullscreenElement))
+    const onChange = () => {
+      setFullscreen(Boolean(document.fullscreenElement))
+      window.dispatchEvent(new Event("resize"))
+    }
     document.addEventListener("fullscreenchange", onChange)
     return () => document.removeEventListener("fullscreenchange", onChange)
   }, [])
@@ -248,7 +252,7 @@ export function Tuner() {
       if (document.fullscreenElement) {
         await document.exitFullscreen()
       } else {
-        await (rootRef.current ?? document.documentElement).requestFullscreen()
+        await (shellRef.current ?? document.documentElement).requestFullscreen()
       }
     } catch {
       /* user gesture denied or unsupported */
@@ -424,8 +428,8 @@ export function Tuner() {
   }, [scrambleSignal, now?.id, analysisSync])
 
   return (
-    <div className="viz-theme fixed inset-0 overflow-hidden">
-      <div className="fixed inset-0 z-0">
+    <div ref={shellRef} className="viz-theme fixed inset-0 overflow-hidden bg-viz-void">
+      <div className="absolute inset-0 z-0">
         <MilkdropViz
           getFrame={getFrame}
           live={linked && playing}
@@ -438,11 +442,11 @@ export function Tuner() {
       </div>
 
       <div
-        className="pointer-events-none fixed inset-0 z-[1] transition-[background] duration-700"
+        className={`pointer-events-none absolute inset-0 z-[1] transition-[background,opacity] duration-700${fullscreen ? " opacity-45" : ""}`}
         style={vizOverlayStyle(palette)}
       />
       <div
-        className="pointer-events-none fixed inset-0 z-[1] transition-[background] duration-700"
+        className={`pointer-events-none absolute inset-0 z-[1] transition-[background,opacity] duration-700${fullscreen ? " opacity-70" : ""}`}
         style={vizGlowStyle(palette)}
       />
 

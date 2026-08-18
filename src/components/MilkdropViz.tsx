@@ -79,6 +79,7 @@ export function MilkdropViz({ getFrame, live, mic, onMicState, tintRgb, accentRg
     let visualizer: Visualizer | null = null
     let raf = 0
     let resizeObserver: ResizeObserver | undefined
+    let onFullscreen: (() => void) | undefined
 
     const wake = () => {
       if (ctx?.state === "suspended") void ctx.resume()
@@ -142,6 +143,11 @@ export function MilkdropViz({ getFrame, live, mic, onMicState, tintRgb, accentRg
         resizeObserver = new ResizeObserver(resize)
         resizeObserver.observe(canvas)
 
+        onFullscreen = () => {
+          requestAnimationFrame(resize)
+        }
+        document.addEventListener("fullscreenchange", onFullscreen)
+
         const loop = () => {
           if (disposed || !visualizer || !bus) return
           const frame = frameRef.current()
@@ -166,6 +172,7 @@ export function MilkdropViz({ getFrame, live, mic, onMicState, tintRgb, accentRg
       window.removeEventListener("pointerdown", wake)
       cancelAnimationFrame(raf)
       resizeObserver?.disconnect()
+      if (onFullscreen) document.removeEventListener("fullscreenchange", onFullscreen)
       bus?.dispose()
       void ctx?.close()
     }
