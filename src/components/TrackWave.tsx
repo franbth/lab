@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react"
 import { createScope, createTimer } from "animejs"
 import {
-  injectTrackToBus,
   sampleTrackWave,
   type TrackFrame,
 } from "../lib/trackWave"
@@ -35,7 +34,6 @@ export function TrackWave({ getFrame }: Props) {
         frameRate: 60,
         onUpdate: () => {
           const frame = getFrame()
-          injectTrackToBus(frame)
           const width = canvas.clientWidth
           const height = canvas.clientHeight
           ctx.fillStyle = "#0a0a0a"

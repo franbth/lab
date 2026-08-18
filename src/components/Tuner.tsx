@@ -1,7 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { animate, createScope, scrambleText } from "animejs"
-import { TrackWave } from "./TrackWave"
-import { fetchNowPlaying, type NowPlaying } from "../lib/spotifyApi"
+import { MilkdropViz } from "./MilkdropViz"
+import { ScrambleText } from "./ScrambleText"
+import {
+  clearAnalysisCache,
+  loadTrackAnalysis,
+  type AnalysisSync,
+  type TrackAnalysisMap,
+} from "../lib/trackAnalysis"
+import {
+  fetchNowPlaying,
+  pausePlayback,
+  resumePlayback,
+  skipToNext,
+  skipToPrevious,
+  type NowPlaying,
+} from "../lib/spotifyApi"
 import {
   beginLogin,
   consumeCallback,
@@ -13,12 +27,12 @@ import {
   setClientId,
 } from "../lib/spotifyAuth"
 import {
-  releaseBus,
-  tunerBus,
   voiceFromTrack,
   type TrackFrame,
   type TrackVoice,
 } from "../lib/trackWave"
+import { vizGlowStyle, vizOverlayStyle } from "../lib/albumPalette"
+import { useAlbumPalette } from "../lib/useAlbumPalette"
 import { emitWave } from "../lib/waveBus"
 
 type Status = "standby" | "handshake" | "lock" | "lost" | "nak"
@@ -47,21 +61,51 @@ function meter(progress: number, duration: number) {
 
 export function Tuner() {
   const rootRef = useRef<HTMLElement>(null)
-  const titleRef = useRef<HTMLParagraphElement>(null)
   const playbackRef = useRef<{
     now: NowPlaying | null
     fetchedAt: number
     voice: TrackVoice | null
-  }>({ now: null, fetchedAt: 0, voice: null })
+    analysis: TrackAnalysisMap | null
+  }>({ now: null, fetchedAt: 0, voice: null, analysis: null })
 
   const [linked, setLinked] = useState(() => isLinked())
   const [status, setStatus] = useState<Status>(() => (isLinked() ? "lost" : "standby"))
   const [clientDraft, setClientDraft] = useState(() => getClientId())
   const [now, setNow] = useState<NowPlaying | null>(null)
-  const [couple, setCouple] = useState(true)
   const [error, setError] = useState("")
   const [redirect, setRedirect] = useState("")
+  const [analysisSync, setAnalysisSync] = useState<AnalysisSync>("estimate")
+  const [mic, setMic] = useState(false)
+  const [micState, setMicState] = useState<"off" | "live" | "denied">("off")
+  const [transportBusy, setTransportBusy] = useState(false)
   const meterRef = useRef<HTMLParagraphElement>(null)
+  const meterPauseUntil = useRef(0)
+
+  const handleMicState = useCallback((state: "off" | "live" | "denied") => {
+    setMicState(state)
+    if (state === "denied") setMic(false)
+  }, [])
+
+  const bindTrack = useCallback((track: NowPlaying) => {
+    const voice = voiceFromTrack(track.id, track.durationMs, track.popularity)
+    playbackRef.current = {
+      now: track,
+      fetchedAt: performance.now(),
+      voice,
+      analysis: null,
+    }
+    setAnalysisSync("loading")
+    void loadTrackAnalysis(track.id).then(({ analysis, sync }) => {
+      if (playbackRef.current.now?.id !== track.id) return
+      setAnalysisSync(sync)
+      if (!analysis) return
+      playbackRef.current = {
+        ...playbackRef.current,
+        voice: voiceFromTrack(track.id, track.durationMs, track.popularity, analysis.tempo),
+        analysis,
+      }
+    })
+  }, [])
 
   const getFrame = useCallback((): TrackFrame => {
     const snap = playbackRef.current
@@ -72,6 +116,7 @@ export function Tuner() {
         progressMs: performance.now(),
         durationMs: 1,
         playing: false,
+        analysis: null,
       }
     }
     let progress = item.progressMs
@@ -83,12 +128,36 @@ export function Tuner() {
       progressMs: progress,
       durationMs: item.durationMs,
       playing: item.isPlaying,
+      analysis: snap.analysis,
     }
   }, [])
 
+  const syncNowPlaying = useCallback(
+    (next: NowPlaying | null) => {
+      if (next) {
+        const prevId = playbackRef.current.now?.id
+        if (next.id !== prevId) {
+          bindTrack(next)
+          emitWave("commit")
+        } else {
+          playbackRef.current = {
+            ...playbackRef.current,
+            now: next,
+            fetchedAt: performance.now(),
+          }
+        }
+      } else {
+        playbackRef.current = { now: null, fetchedAt: 0, voice: null, analysis: null }
+        setAnalysisSync("estimate")
+      }
+      setNow(next)
+      setStatus(next ? "lock" : "lost")
+    },
+    [bindTrack],
+  )
+
   useEffect(() => {
     setRedirect(redirectUri())
-    tunerBus.couple = true
 
     let cancelled = false
     const params = new URLSearchParams(window.location.search)
@@ -110,15 +179,14 @@ export function Tuner() {
 
     return () => {
       cancelled = true
-      releaseBus()
     }
   }, [])
 
   useEffect(() => {
     if (!linked) {
-      playbackRef.current = { now: null, fetchedAt: 0, voice: null }
+      playbackRef.current = { now: null, fetchedAt: 0, voice: null, analysis: null }
       setNow(null)
-      releaseBus()
+      setAnalysisSync("estimate")
       return
     }
 
@@ -130,17 +198,8 @@ export function Tuner() {
       try {
         const next = await fetchNowPlaying()
         if (stopped) return
-        const prevId = playbackRef.current.now?.id
-        const voice = next ? voiceFromTrack(next.id, next.durationMs, next.popularity) : null
-        playbackRef.current = {
-          now: next,
-          fetchedAt: performance.now(),
-          voice,
-        }
-        setNow(next)
+        syncNowPlaying(next)
         setError("")
-        setStatus(next ? "lock" : "lost")
-        if (next && next.id !== prevId) emitWave("commit")
       } catch (err: unknown) {
         if (stopped) return
         if (!isLinked()) {
@@ -167,10 +226,11 @@ export function Tuner() {
       window.clearInterval(timer)
       document.removeEventListener("visibilitychange", onVis)
     }
-  }, [linked])
+  }, [linked, syncNowPlaying])
 
   useEffect(() => {
     const id = window.setInterval(() => {
+      if (performance.now() < meterPauseUntil.current) return
       const frame = getFrame()
       const el = meterRef.current
       if (!el) return
@@ -182,23 +242,6 @@ export function Tuner() {
     }, 250)
     return () => window.clearInterval(id)
   }, [getFrame])
-
-  useEffect(() => {
-    const root = titleRef.current
-    if (!root || !now?.title) return
-    const scope = createScope({ root }).add(() => {
-      animate(root, {
-        textContent: scrambleText({
-          text: now.title,
-          chars: "uppercase",
-          cursor: "_",
-        }),
-        duration: 640,
-        ease: "linear",
-      })
-    })
-    return () => scope.revert()
-  }, [now?.id, now?.title])
 
   const arm = async () => {
     setError("")
@@ -219,145 +262,378 @@ export function Tuner() {
 
   const cut = () => {
     clearTokens()
-    playbackRef.current = { now: null, fetchedAt: 0, voice: null }
+    clearAnalysisCache()
+    playbackRef.current = { now: null, fetchedAt: 0, voice: null, analysis: null }
     setLinked(false)
     setNow(null)
+    setAnalysisSync("estimate")
     setStatus("standby")
-    releaseBus()
     emitWave("idle")
   }
 
-  const toggleCouple = () => {
-    const next = !couple
-    setCouple(next)
-    tunerBus.couple = next
-    if (!next) {
-      releaseBus()
-      emitWave("idle")
-    }
+  const toggleMic = () => {
     emitWave("commit")
+    setMic((prev) => !prev)
   }
 
-  const lockedId = envClientIdLocked()
+  const runTransport = async (action: () => Promise<void>, optimistic?: () => void) => {
+    if (transportBusy || !linked) return
+    setTransportBusy(true)
+    setError("")
+    try {
+      optimistic?.()
+      await action()
+      syncNowPlaying(await fetchNowPlaying())
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "tx"
+      setError(message)
+      if (message === "auth") {
+        playbackRef.current = { now: null, fetchedAt: 0, voice: null, analysis: null }
+        setLinked(false)
+        setNow(null)
+        setStatus("standby")
+      } else if (message !== "rate") {
+        setStatus("nak")
+      }
+      try {
+        syncNowPlaying(await fetchNowPlaying())
+      } catch {
+        /* poll will reconcile */
+      }
+    } finally {
+      setTransportBusy(false)
+    }
+  }
+
+  const togglePlayback = () => {
+    const isPlaying = Boolean(now?.isPlaying)
+    void runTransport(
+      () => (isPlaying ? pausePlayback() : resumePlayback()),
+      () => {
+        if (!now) return
+        const next = { ...now, isPlaying: !isPlaying }
+        playbackRef.current = {
+          ...playbackRef.current,
+          now: next,
+          fetchedAt: performance.now(),
+        }
+        setNow(next)
+      },
+    )
+  }
+
   const playing = Boolean(now?.isPlaying)
-  const voice = now ? voiceFromTrack(now.id, now.durationMs, now.popularity) : null
+
+  const transportBtn =
+    "viz-btn flex h-8 w-8 shrink-0 items-center justify-center text-sm leading-none disabled:opacity-40"
+
+  const transportControls = (
+    <div className="flex w-full justify-center gap-0.5">
+      <button
+        type="button"
+        disabled={transportBusy}
+        className={transportBtn}
+        aria-label="Previous track"
+        title="Previous track"
+        onClick={() => void runTransport(skipToPrevious)}
+      >
+        ⏮
+      </button>
+      <button
+        type="button"
+        disabled={transportBusy}
+        className={transportBtn}
+        aria-label={playing ? "Pause" : "Play"}
+        title={playing ? "Pause" : "Play"}
+        onClick={togglePlayback}
+      >
+        {playing ? "⏸" : "▶"}
+      </button>
+      <button
+        type="button"
+        disabled={transportBusy}
+        className={transportBtn}
+        aria-label="Next track"
+        title="Next track"
+        onClick={() => void runTransport(skipToNext)}
+      >
+        ⏭
+      </button>
+    </div>
+  )
+
+  const lockedId = envClientIdLocked()
+  const palette = useAlbumPalette(now?.artUrl, true)
+  const voice = playbackRef.current.voice
+
+  const SYNC_COPY: Record<AnalysisSync, string> = {
+    loading: "SYNC · FETCH ANALYSIS…",
+    spotify: `SYNC · SPOTIFY BEATS · ${voice ? Math.round(voice.bpm) : "—"} BPM`,
+    estimate: `SYNC · ESTIMATE · ${voice ? Math.round(voice.bpm) : "—"} BPM`,
+    denied: "SYNC · ANALYSIS 403 · ESTIMATE",
+  }
+
+  const scrambleSignal = useMemo(
+    () => `${now?.id ?? "idle"}-${palette.hot}-${palette.accent}`,
+    [now?.id, palette.hot, palette.accent],
+  )
+
+  const statusText = `${STATUS_COPY[status]}${now && playing ? " · PLAYING" : now ? " · HOLD" : ""}`
+
+  const bpmText = voice
+    ? `${Math.round(voice.bpm)} BPM${
+        analysisSync === "spotify"
+          ? " · SPOTIFY BEATS"
+          : analysisSync === "denied"
+            ? " · ESTIMATE"
+            : analysisSync === "loading"
+              ? " · SYNC…"
+              : " · ESTIMATE"
+      }`
+    : ""
+
+  const milkdropText =
+    micState === "live"
+      ? "MIC + SYNTH · BLEND"
+      : micState === "denied"
+        ? "MIC DENIED · SYNTH FALLBACK"
+        : `${SYNC_COPY[analysisSync]} · ${playing ? "viz sync" : "viz idle"}`
+
+  useEffect(() => {
+    const el = meterRef.current
+    const track = playbackRef.current.now
+    if (!el || !track) return
+
+    meterPauseUntil.current = performance.now() + 760
+    const line = `${meter(track.progressMs, track.durationMs)} ${fmtMs(track.progressMs)} / ${fmtMs(track.durationMs)}`
+
+    const scope = createScope({ root: el }).add(() => {
+      animate(el, {
+        textContent: scrambleText({ text: line, chars: "uppercase", cursor: "_" }),
+        duration: 560,
+        delay: 220,
+        ease: "linear",
+      })
+    })
+    return () => scope.revert()
+  }, [scrambleSignal, now?.id, analysisSync])
 
   return (
-    <section ref={rootRef} className="px-4 py-16 md:px-8 md:py-24">
-      <p className="mb-6 text-[11px] tracking-[0.22em] text-phos uppercase">TUNER</p>
-      <p className="max-w-xl text-sm leading-relaxed text-muted">
-        Receptor Spotify. La onda se traba al progreso de la pista — un instrumento, no un
-        visualizer de festival. PKCE en el cliente; el secret no vive acá.
-      </p>
-
-      <div className="mt-8 flex flex-wrap items-baseline gap-x-6 gap-y-2 text-[11px] tracking-[0.18em] text-phos uppercase">
-        <span>RX://SPOTIFY</span>
-        <span className={status === "lock" ? "text-phos-hot" : "text-muted"}>
-          {STATUS_COPY[status]}
-          {now && playing ? " · PLAYING" : now ? " · HOLD" : ""}
-        </span>
-        {error ? <span className="text-muted">SYS.{error}</span> : null}
+    <div className="viz-theme relative min-h-[calc(100svh-2.5rem)] overflow-hidden">
+      <div className="fixed inset-0 z-0">
+        <MilkdropViz
+          getFrame={getFrame}
+          live={linked && playing}
+          mic={mic}
+          onMicState={handleMicState}
+          tintRgb={palette.hotRgb}
+          accentRgb={palette.accentRgb}
+          scrambleKey={scrambleSignal}
+        />
       </div>
 
-      {!linked && !lockedId ? (
-        <label className="mt-8 block max-w-xl">
-          <span className="text-[11px] tracking-[0.18em] text-muted uppercase">Client ID</span>
-          <input
-            value={clientDraft}
-            onChange={(e) => setClientDraft(e.target.value)}
-            onFocus={() => emitWave("hover")}
-            onBlur={() => emitWave("idle")}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="spotify developer dashboard"
-            className="mt-2 w-full border border-phos/40 bg-void px-3 py-2 text-sm text-ink outline-none placeholder:text-muted/50 focus:border-phos"
+      <div
+        className="pointer-events-none fixed inset-0 z-[1] transition-[background] duration-700"
+        style={vizOverlayStyle(palette)}
+      />
+      <div
+        className="pointer-events-none fixed inset-0 z-[1] transition-[background] duration-700"
+        style={vizGlowStyle(palette)}
+      />
+
+      <section
+        ref={rootRef}
+        className="relative z-10 flex min-h-[calc(100svh-2.5rem)] flex-col justify-between gap-8 p-4 pb-6 md:p-8 md:pb-8"
+      >
+        <div className="pointer-events-auto max-w-xl">
+          <ScrambleText
+            text="RX://SPOTIFY"
+            scrambleKey={scrambleSignal}
+            className="text-[11px] tracking-[0.22em] text-viz-hot uppercase"
           />
-        </label>
-      ) : null}
 
-      <div className="mt-6 flex flex-wrap gap-3">
-        {linked ? (
-          <button
-            type="button"
-            className="border border-phos/40 px-3 py-2 text-[11px] tracking-[0.18em] text-phos uppercase hover:border-phos hover:bg-phos hover:text-void"
-            onMouseEnter={() => emitWave("hover")}
-            onMouseLeave={() => emitWave("idle")}
-            onClick={cut}
-          >
-            cut link
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="border border-phos/40 px-3 py-2 text-[11px] tracking-[0.18em] text-phos uppercase hover:border-phos hover:bg-phos hover:text-void"
-            onMouseEnter={() => emitWave("hover")}
-            onMouseLeave={() => emitWave("idle")}
-            onClick={() => { void arm() }}
-          >
-            arm receiver
-          </button>
-        )}
-        <button
-          type="button"
-          className="border border-phos/40 px-3 py-2 text-[11px] tracking-[0.18em] text-phos uppercase hover:border-phos hover:bg-phos hover:text-void"
-          onMouseEnter={() => emitWave("hover")}
-          onMouseLeave={() => emitWave("idle")}
-          onClick={toggleCouple}
-        >
-          bus {couple ? "armed" : "cut"}
-        </button>
-      </div>
-
-      {now ? (
-        <div className="mt-10 grid gap-6 md:grid-cols-[10rem_1fr] md:items-start">
-          <div className="tuner-art relative aspect-square w-40 overflow-hidden bg-panel md:w-full">
-            {now.artUrl ? (
-              <img
-                src={now.artUrl}
-                alt=""
-                className="h-full w-full object-cover"
+          <div className="mt-5 flex flex-wrap items-baseline gap-x-5 gap-y-2 text-[11px] tracking-[0.16em] uppercase">
+            <ScrambleText
+              text={statusText}
+              scrambleKey={`${scrambleSignal}-${statusText}`}
+              delay={40}
+              className={status === "lock" ? "text-viz-lime" : "text-viz-muted"}
+            />
+            {error ? (
+              <ScrambleText
+                text={
+                  error === "control denied"
+                    ? "SYS.CONTROL DENIED · CUT LINK + ARM (PREMIUM)"
+                    : error === "no device"
+                      ? "SYS.NO DEVICE · OPEN SPOTIFY APP"
+                      : error === "auth"
+                        ? "SYS.SESSION EXPIRED · ARM RECEIVER"
+                        : `SYS.${error}`
+                }
+                scrambleKey={`${scrambleSignal}-err-${error}`}
+                delay={80}
+                className="text-viz-hot/80"
               />
+            ) : null}
+          </div>
+
+          {!linked && !lockedId ? (
+            <label className="viz-glass mt-6 block rounded-sm p-4">
+              <span className="text-[11px] tracking-[0.16em] text-viz-muted uppercase">
+                Client ID
+              </span>
+              <input
+                value={clientDraft}
+                onChange={(e) => setClientDraft(e.target.value)}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="spotify developer dashboard"
+                className="viz-input mt-2 w-full px-3 py-2 text-sm"
+              />
+            </label>
+          ) : null}
+
+          <div className="mt-5 flex flex-wrap gap-3">
+            {linked ? (
+              <button
+                type="button"
+                className="viz-btn px-3 py-2 text-[11px] tracking-[0.18em] uppercase"
+                onClick={cut}
+                title="Cierra sesión OAuth y borra tokens guardados"
+              >
+                cut link
+              </button>
             ) : (
-              <div className="flex h-full items-center justify-center text-[11px] tracking-[0.18em] text-muted uppercase">
-                NO ART
-              </div>
+              <button
+                type="button"
+                className="viz-btn px-3 py-2 text-[11px] tracking-[0.18em] uppercase"
+                onClick={() => {
+                  void arm()
+                }}
+                title="Inicia OAuth con Spotify y guarda tokens en localStorage"
+              >
+                arm receiver
+              </button>
             )}
+            <button
+              type="button"
+              className={
+                mic
+                  ? "viz-btn viz-btn-active px-3 py-2 text-[11px] tracking-[0.18em] uppercase"
+                  : "viz-btn px-3 py-2 text-[11px] tracking-[0.18em] uppercase"
+              }
+              onClick={toggleMic}
+              title="Captura audio del micrófono para el visualizador (opcional)"
+            >
+              mic {mic ? "armed" : "cut"}
+            </button>
           </div>
-          <div>
-            <p ref={titleRef} className="min-h-[1.4em] text-base text-ink md:text-lg">
-              {now.title}
+
+          {linked ? (
+            <p className="mt-4 text-[10px] tracking-[0.14em] text-viz-muted uppercase">
+              Enlace guardado · remoto a app Spotify (Premium) · cut link + arm si control denied
             </p>
-            <p className="mt-2 text-sm text-muted">
-              {now.artists}
-              {now.album && now.album !== now.artists ? ` — ${now.album}` : ""}
-            </p>
-            <p ref={meterRef} className="mt-4 font-mono text-[11px] tracking-[0.12em] text-phos">
-              {meter(now.progressMs, now.durationMs)} {fmtMs(now.progressMs)} / {fmtMs(now.durationMs)}
-            </p>
-            <p className="mt-3 text-[11px] tracking-[0.18em] text-muted uppercase">
-              {voice ? `BPM ${voice.bpm} · ${voice.shape} · CH.05` : "CH.05"}
-            </p>
-          </div>
+          ) : null}
         </div>
-      ) : (
-        <p className="mt-10 max-w-xl text-sm text-muted">
-          {linked
-            ? "Nada en el aire. Abrí Spotify y dale play — el receptor espera portadora."
-            : "Sin enlace. Armá el receptor, autorizá en Spotify y la pista viva aparece acá."}
-        </p>
-      )}
 
-      <div className="crt-glow mt-10 h-40 overflow-hidden border border-phos/30 bg-void md:h-52">
-        <TrackWave getFrame={getFrame} />
-      </div>
+        <div className="pointer-events-auto flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          {now ? (
+            <div className="viz-glass grid max-w-2xl grid-cols-[8rem_1fr] gap-x-5 rounded-sm p-5 md:grid-cols-[10rem_1fr] md:gap-x-6 md:p-6">
+              <div className="viz-art row-start-1 w-full overflow-hidden rounded-sm">
+                {now.artUrl ? (
+                  <img
+                    src={now.artUrl}
+                    alt=""
+                    className="block aspect-square w-full bg-black/25 object-contain saturate-125"
+                  />
+                ) : (
+                  <div className="flex aspect-square w-full items-center justify-center bg-black/25 text-[10px] tracking-[0.16em] text-viz-muted uppercase">
+                    NO ART
+                  </div>
+                )}
+              </div>
+              <div className="row-start-1 flex min-w-0 flex-col">
+                <div className="flex flex-col gap-0.5 md:gap-1">
+                  <ScrambleText
+                    as="p"
+                    text={now.title}
+                    scrambleKey={scrambleSignal}
+                    className="text-lg leading-snug text-viz-ink md:text-xl"
+                  />
+                  <ScrambleText
+                    as="p"
+                    text={now.artists}
+                    scrambleKey={scrambleSignal}
+                    delay={80}
+                    className="text-sm leading-snug text-viz-muted md:text-base"
+                  />
+                  {now.album && now.album !== now.artists ? (
+                    <ScrambleText
+                      as="p"
+                      text={now.album}
+                      scrambleKey={scrambleSignal}
+                      delay={140}
+                      className="text-sm leading-snug break-words text-viz-muted/90 md:text-base"
+                    />
+                  ) : null}
+                </div>
+                <div className="mt-auto space-y-1 pt-2">
+                  <p
+                    ref={meterRef}
+                    className="font-mono text-xs leading-none tracking-[0.06em] text-viz-lime md:text-sm"
+                  >
+                    {meter(now.progressMs, now.durationMs)} {fmtMs(now.progressMs)} /{" "}
+                    {fmtMs(now.durationMs)}
+                  </p>
+                  {bpmText ? (
+                    <ScrambleText
+                      as="p"
+                      text={bpmText}
+                      scrambleKey={`${scrambleSignal}-${bpmText}`}
+                      delay={280}
+                      className="text-[10px] leading-none tracking-[0.1em] text-viz-muted uppercase"
+                    />
+                  ) : null}
+                </div>
+              </div>
+              <div className="col-start-1 row-start-2 mt-2">{transportControls}</div>
+            </div>
+          ) : (
+            <div className="viz-glass max-w-md rounded-sm p-4">
+              <p className="text-sm text-viz-muted">
+                {linked
+                  ? "Nada en el aire. Abrí Spotify en desktop o teléfono y dale play."
+                  : "Sin enlace. Armá el receptor y autorizá en Spotify."}
+              </p>
+              {linked ? (
+                <div className="mt-4 flex w-32 flex-col items-center md:w-40">
+                  <div className="viz-art w-full overflow-hidden rounded-sm">
+                    <div className="flex aspect-square w-full items-center justify-center bg-black/25 text-[10px] tracking-[0.16em] text-viz-muted uppercase">
+                      NO ART
+                    </div>
+                  </div>
+                  <div className="mt-2">{transportControls}</div>
+                </div>
+              ) : null}
+            </div>
+          )}
 
-      {!lockedId ? (
-        <p className="mt-6 max-w-xl text-[11px] leading-relaxed tracking-[0.04em] text-muted">
-          Redirect URI en el dashboard: {redirect || "…"} · scopes{" "}
-          <span className="uppercase">user-read-currently-playing</span>,{" "}
-          <span className="uppercase">user-read-playback-state</span>.
-        </p>
-      ) : null}
-    </section>
+          <p className="text-[10px] tracking-[0.14em] text-viz-lime uppercase md:text-right">
+            <ScrambleText
+              text={`RX://MILKDROP · ${milkdropText}`}
+              scrambleKey={`${scrambleSignal}-${milkdropText}`}
+              delay={120}
+            />
+          </p>
+        </div>
+
+        {!lockedId ? (
+          <p className="pointer-events-auto max-w-xl text-[10px] leading-relaxed tracking-[0.04em] text-viz-muted/80">
+            Redirect URI: {redirect || "…"} · scopes user-read-currently-playing,
+            user-read-playback-state, user-modify-playback-state
+          </p>
+        ) : null}
+      </section>
+    </div>
   )
 }

@@ -126,7 +126,7 @@ export function engageTriggerHold() {
   triggerCacheKey = ""
 }
 
-/** Shared sample for the footer wave and the CRT. `x` is pixels, `width` is the full trace width. */
+/** Shared wave sample for the CRT. `x` is pixels, `width` is the full trace width. */
 export function sampleWave(x: number, width: number, ampMul = 1) {
   if (signal.coupling === 0) return 0
   if (width <= 0) return 0

@@ -9,6 +9,13 @@
   --color-ink: #e8d5c4;
   --color-muted: #8a7a6a;
   --color-line: #2a2018;
+  --color-viz-void: #120018;
+  --color-viz-hot: #ff2d9a;
+  --color-viz-magenta: #c4007a;
+  --color-viz-lime: #b8ff4a;
+  --color-viz-ink: #f5e8ff;
+  --color-viz-muted: #c9a0d8;
+  --color-viz-glass: rgb(255 255 255 / 0.14);
 }
 
 html,
@@ -75,4 +82,95 @@ body {
 
 .tuner-art img {
   filter: saturate(0.72) contrast(1.06);
+}
+
+.scanlines-viz {
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgb(var(--viz-hot-rgb, 255 45 154) / 0.04) 0px,
+    rgb(var(--viz-hot-rgb, 255 45 154) / 0.04) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+.viz-theme {
+  color: var(--color-viz-ink);
+  transition:
+    color 700ms ease,
+    background-color 700ms ease;
+}
+
+.viz-glass {
+  border: 1px solid rgb(255 255 255 / 0.12);
+  background: color-mix(in srgb, var(--color-viz-void) 42%, transparent);
+  box-shadow:
+    0 0 0 1px rgb(var(--viz-hot-rgb, 255 45 154) / 0.08),
+    0 8px 32px rgb(var(--viz-hot-rgb, 255 45 154) / 0.18);
+  backdrop-filter: blur(14px);
+  transition:
+    background-color 700ms ease,
+    box-shadow 700ms ease;
+}
+
+.viz-btn {
+  border: 1px solid rgb(255 255 255 / 0.18);
+  background: rgb(var(--viz-hot-rgb, 255 45 154) / 0.12);
+  color: var(--color-viz-ink);
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    color 700ms ease;
+}
+
+.viz-btn:hover {
+  border-color: rgb(var(--viz-hot-rgb, 255 45 154) / 0.55);
+  background: rgb(var(--viz-hot-rgb, 255 45 154) / 0.28);
+}
+
+.viz-btn-active {
+  border-color: rgb(var(--viz-accent-rgb, 184 255 74) / 0.55);
+  background: rgb(var(--viz-accent-rgb, 184 255 74) / 0.16);
+  color: var(--color-viz-lime);
+}
+
+.viz-input {
+  border: 1px solid rgb(255 255 255 / 0.16);
+  background: color-mix(in srgb, var(--color-viz-void) 55%, transparent);
+  color: var(--color-viz-ink);
+  outline: none;
+}
+
+.viz-input:focus {
+  border-color: rgb(var(--viz-hot-rgb, 255 45 154) / 0.6);
+}
+
+.viz-input::placeholder {
+  color: color-mix(in srgb, var(--color-viz-muted) 45%, transparent);
+}
+
+.viz-chrome {
+  box-shadow: 0 0 24px rgb(var(--viz-hot-rgb, 255 45 154) / 0.12);
+  transition: box-shadow 700ms ease;
+}
+
+.viz-art {
+  box-shadow:
+    0 0 0 1px rgb(var(--viz-hot-rgb, 255 45 154) / 0.35),
+    0 0 28px rgb(var(--viz-hot-rgb, 255 45 154) / 0.22);
+  transition: box-shadow 700ms ease;
+}
+
+html.viz-palette-active {
+  transition:
+    background-color 700ms ease,
+    color 700ms ease;
+}
+
+html.viz-palette-active body,
+html.viz-palette-active #root {
+  transition:
+    background-color 700ms ease,
+    color 700ms ease;
 }

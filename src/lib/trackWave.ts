@@ -1,4 +1,5 @@
-import { signal, type WaveShape } from "./waveBus"
+import { rhythmEnvelope, type TrackAnalysisMap } from "./trackAnalysis"
+import type { WaveShape } from "./waveBus"
 
 const SHAPES: WaveShape[] = ["sine", "triangle", "saw", "square"]
 const TEMPOS = [76, 84, 92, 100, 108, 116, 124, 128, 136, 148, 160]
@@ -20,13 +21,8 @@ export type TrackFrame = {
   progressMs: number
   durationMs: number
   playing: boolean
+  analysis: TrackAnalysisMap | null
 }
-
-export const tunerBus = {
-  couple: true,
-}
-
-let busHeld = false
 
 function hash32(text: string) {
   let h = 2166136261
@@ -52,14 +48,19 @@ function wrap01(value: number) {
   return ((value % 1) + 1) % 1
 }
 
-export function voiceFromTrack(id: string, durationMs: number, popularity: number): TrackVoice {
+export function voiceFromTrack(
+  id: string,
+  durationMs: number,
+  popularity: number,
+  tempo?: number,
+): TrackVoice {
   const rand = mulberry(hash32(id))
   const energy = Math.min(1, Math.max(0.15, popularity / 100))
   const minutes = Math.max(0.5, durationMs / 60000)
 
   return {
     seed: id,
-    bpm: TEMPOS[Math.floor(rand() * TEMPOS.length)]!,
+    bpm: tempo ?? TEMPOS[Math.floor(rand() * TEMPOS.length)]!,
     shape: SHAPES[Math.floor(rand() * SHAPES.length)]!,
     harmonics: 0.4 + rand() * 2.4 * energy,
     amp: 14 + energy * 28,
@@ -105,10 +106,7 @@ export function sampleTrackWave(x: number, width: number, frame: TrackFrame) {
   }
 
   const t = frame.durationMs > 0 ? Math.min(1, frame.progressMs / frame.durationMs) : 0
-  const beats = (frame.progressMs / 60000) * voice.bpm
-  const beatFrac = beats - Math.floor(beats)
-  const kick = Math.exp(-beatFrac * 7.2)
-  const bar = Math.exp(-((beats * 0.25) % 1) * 3.4)
+  const { kick, bar } = rhythmEnvelope(frame.progressMs, voice.bpm, frame.analysis)
 
   const w = (t * voice.bars * 18 + nx * voice.bars) * Math.PI * 2
   let y = oscillator(w, voice)
@@ -123,37 +121,4 @@ export function sampleTrackWave(x: number, width: number, frame: TrackFrame) {
   y += bar * 0.18 * Math.sin(nx * Math.PI)
   if (!frame.playing) y *= 0.22
   return y * voice.amp
-}
-
-export function injectTrackToBus(frame: TrackFrame) {
-  const voice = frame.voice
-  if (!tunerBus.couple || !voice || !frame.playing) {
-    if (busHeld) releaseBus()
-    return
-  }
-
-  const t = frame.durationMs > 0 ? frame.progressMs / frame.durationMs : 0
-  const beats = (frame.progressMs / 60000) * voice.bpm
-  const kick = Math.exp(-(beats % 1) * 7.2)
-
-  busHeld = true
-  signal.manual = true
-  signal.shape = voice.shape
-  signal.harmonics = voice.harmonics
-  signal.freq = voice.freq
-  signal.noise = voice.noise * (0.7 + kick * 0.6)
-  signal.amp = voice.amp * (0.55 + 0.45 * sectionGain(t, voice.seed)) * (0.7 + kick * 0.55)
-  signal.compensate = voice.compensate
-}
-
-export function releaseBus() {
-  if (!busHeld) return
-  busHeld = false
-  signal.manual = false
-  signal.amp = 12
-  signal.freq = 0.018
-  signal.noise = 0.12
-  signal.harmonics = 0
-  signal.compensate = 0
-  signal.shape = "sine"
 }

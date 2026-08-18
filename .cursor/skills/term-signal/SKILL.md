@@ -19,7 +19,7 @@ Personal lab landing. Not mindreader. Spanish copy, English chrome (`SYS`, `CH`,
 Always wrap React effects in `createScope({ root }).add(...)` and `scope.revert()` on unmount.
 
 - Wave 2D: animate `amp` / `freq` / `noise` on `signal` in `src/lib/waveBus.ts`. Draw with `sampleWave(x, width)` across the full canvas width + `createTimer` (phase-locked, not the live audio analyser — that flickered). Tone.js (`src/lib/toneEngine.ts`) mirrors oscillator type/freq. Start audio with `ensureTone()` on a pointer gesture. Skip hover tweens when `signal.manual`.
-- Scope knobs write `signal` directly (no React state). VOLTS/DIV → amp (scaled to CRT height), TIME/DIV → cycle count, MODE and AC/DC/GND are slide switches (drag or click). POWER tweens `signal.beam` (trace only); graticule stays on the glass. Footer wave ignores scope power. BNC clicks toggle live/mute. V POS, H POS, intensity, focus are CRT-only.
+- Scope knobs write `signal` directly (no React state). VOLTS/DIV → amp (scaled to CRT height), TIME/DIV → cycle count, MODE and AC/DC/GND are slide switches (drag or click). POWER tweens `signal.beam` (trace only); graticule stays on the glass. BNC clicks toggle live/mute. V POS, H POS, intensity, focus are CRT-only.
 - Scroll on SCOPE rotates and explodes the model. Do not drive the CRT wave from scroll.
 - Boot: `scrambleText` on `[data-boot]` nodes.
 - Lab list: `stagger` on `.lab-row`.

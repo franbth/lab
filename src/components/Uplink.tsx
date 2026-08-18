@@ -2,7 +2,7 @@ import { emitWave } from "../lib/waveBus"
 
 export function Uplink() {
   return (
-    <section className="px-4 py-16 pb-28 md:px-8">
+    <section className="px-4 py-16 md:px-8">
       <p className="mb-6 text-[11px] tracking-[0.22em] text-phos uppercase">UPLINK</p>
       <ul className="space-y-3 text-sm">
         <li>

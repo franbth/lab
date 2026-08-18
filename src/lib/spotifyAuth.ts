@@ -3,7 +3,8 @@ const TOKEN_KEY = "term.signal.spotify.tokens"
 const VERIFIER_KEY = "term.signal.spotify.verifier"
 const STATE_KEY = "term.signal.spotify.state"
 
-const SCOPES = "user-read-currently-playing user-read-playback-state"
+const SCOPES =
+  "user-read-currently-playing user-read-playback-state user-modify-playback-state"
 
 export type SpotifyTokens = {
   accessToken: string
@@ -104,7 +105,7 @@ export async function beginLogin() {
   url.searchParams.set("code_challenge_method", "S256")
   url.searchParams.set("code_challenge", challenge)
   url.searchParams.set("state", state)
-  url.searchParams.set("show_dialog", "false")
+  url.searchParams.set("show_dialog", "true")
 
   window.location.assign(url.toString())
 }
@@ -171,6 +172,26 @@ async function tokenRequest(body: Record<string, string>): Promise<SpotifyTokens
     accessToken: json.access_token,
     refreshToken,
     expiresAt: Date.now() + json.expires_in * 1000,
+  }
+}
+
+export async function forceRefreshAccessToken() {
+  const tokens = readTokens()
+  if (!tokens?.refreshToken) {
+    clearTokens()
+    return null
+  }
+  try {
+    const next = await tokenRequest({
+      grant_type: "refresh_token",
+      refresh_token: tokens.refreshToken,
+      client_id: getClientId(),
+    })
+    writeTokens(next)
+    return next.accessToken
+  } catch {
+    clearTokens()
+    return null
   }
 }
 

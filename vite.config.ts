@@ -16,4 +16,9 @@ export default defineConfig({
       },
     },
   },
+  server: {
+    // Spotify OAuth requires 127.0.0.1 (localhost alias is rejected).
+    host: '127.0.0.1',
+    port: 5173,
+  },
 })

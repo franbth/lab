@@ -13,12 +13,12 @@ Stack: Vite, React, TypeScript, Tailwind v4, [Anime.js](https://animejs.com/docu
 
 ## TUNER / Spotify
 
-La sección **TUNER** lee [Currently Playing](https://developer.spotify.com/documentation/web-api/reference/get-the-users-currently-playing-track) con OAuth PKCE (sin secret en el cliente). La onda del CRT se traba a `progress_ms`; el timbre sale de un seed del id de la pista. **BUS ARMED** inyecta esa señal al bus de la onda del footer.
+La sección **TUNER** lee [Currently Playing](https://developer.spotify.com/documentation/web-api/reference/get-the-users-currently-playing-track) con OAuth PKCE (sin secret en el cliente). Cuando la app tiene acceso, también pide [Audio Analysis](https://developer.spotify.com/documentation/web-api/reference/get-audio-analysis) para beats reales por pista; si Spotify responde 403, cae a BPM estimado.
 
 1. Creá una app en el [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
 2. Redirect URIs:
-   - `http://localhost:5173/`
+   - `http://127.0.0.1:5173/` (Spotify no acepta `localhost`)
    - `https://franbth.github.io/lab/`
-3. Scopes: `user-read-currently-playing`, `user-read-playback-state`.
+3. Scopes: `user-read-currently-playing`, `user-read-playback-state`, `user-modify-playback-state`.
 4. Pegá el Client ID en TUNER, o definí `VITE_SPOTIFY_CLIENT_ID` en `.env.local` (ver `.env.example`).
-5. **ARM RECEIVER**, autorizá, dale play en Spotify.
+5. **ARM RECEIVER**, autorizá, dale play en Spotify. Controles **prev / play / pause / next** en TUNER (remoto al dispositivo Spotify activo; requiere Premium).
