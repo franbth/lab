@@ -26,7 +26,7 @@ export default function App() {
     <div
       className={
         isTuner
-          ? "relative min-h-svh bg-viz-void text-viz-ink"
+          ? "relative h-svh overflow-hidden bg-viz-void text-viz-ink"
           : "relative min-h-svh bg-void text-ink"
       }
     >
@@ -37,8 +37,8 @@ export default function App() {
             : "scanlines pointer-events-none fixed inset-0 z-50"
         }
       />
-      <TerminalChrome route={route} />
-      <main>{isTuner ? <TunerPage /> : <SignalPage />}</main>
+      {!isTuner ? <TerminalChrome route={route} /> : null}
+      <main className={isTuner ? "h-full" : undefined}>{isTuner ? <TunerPage /> : <SignalPage />}</main>
       {!isTuner ? <Waveform /> : null}
     </div>
   )

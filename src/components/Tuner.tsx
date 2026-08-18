@@ -29,6 +29,7 @@ import {
 } from "../lib/trackWave"
 import { vizGlowStyle, vizOverlayStyle } from "../lib/albumPalette"
 import { useAlbumPalette } from "../lib/useAlbumPalette"
+import { routeHref } from "../lib/route"
 import { emitWave } from "../lib/waveBus"
 
 type Status = "standby" | "handshake" | "lock" | "lost" | "nak"
@@ -72,6 +73,7 @@ export function Tuner() {
   const [mic, setMic] = useState(false)
   const [micState, setMicState] = useState<"off" | "live" | "denied">("off")
   const [transportBusy, setTransportBusy] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
   const meterRef = useRef<HTMLParagraphElement>(null)
   const meterPauseUntil = useRef(0)
 
@@ -234,6 +236,24 @@ export function Tuner() {
     }, 250)
     return () => window.clearInterval(id)
   }, [getFrame])
+
+  useEffect(() => {
+    const onChange = () => setFullscreen(Boolean(document.fullscreenElement))
+    document.addEventListener("fullscreenchange", onChange)
+    return () => document.removeEventListener("fullscreenchange", onChange)
+  }, [])
+
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen()
+      } else {
+        await (rootRef.current ?? document.documentElement).requestFullscreen()
+      }
+    } catch {
+      /* user gesture denied or unsupported */
+    }
+  }
 
   const arm = async () => {
     setError("")
@@ -404,7 +424,7 @@ export function Tuner() {
   }, [scrambleSignal, now?.id, analysisSync])
 
   return (
-    <div className="viz-theme relative min-h-[calc(100svh-2.5rem)] overflow-hidden">
+    <div className="viz-theme fixed inset-0 overflow-hidden">
       <div className="fixed inset-0 z-0">
         <MilkdropViz
           getFrame={getFrame}
@@ -428,14 +448,22 @@ export function Tuner() {
 
       <section
         ref={rootRef}
-        className="relative z-10 flex min-h-[calc(100svh-2.5rem)] flex-col justify-between gap-8 p-4 pb-6 md:p-8 md:pb-8"
+        className="relative z-10 flex h-full flex-col justify-between gap-8 p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] md:p-8 md:pb-8"
       >
         <div className="pointer-events-auto max-w-xl">
-          <ScrambleText
-            text="RX://SPOTIFY"
-            scrambleKey={scrambleSignal}
-            className="text-[11px] tracking-[0.22em] text-viz-hot uppercase"
-          />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <ScrambleText
+              text="RX://SPOTIFY"
+              scrambleKey={scrambleSignal}
+              className="text-[11px] tracking-[0.22em] text-viz-hot uppercase"
+            />
+            <a
+              href={routeHref("signal")}
+              className="text-[10px] tracking-[0.16em] text-viz-muted uppercase transition-colors hover:text-viz-ink"
+            >
+              signal
+            </a>
+          </div>
 
           <div className="mt-5 flex flex-wrap items-baseline gap-x-5 gap-y-2 text-[11px] tracking-[0.16em] uppercase">
             <ScrambleText
@@ -495,6 +523,20 @@ export function Tuner() {
               title="Captura audio del micrófono para el visualizador (opcional)"
             >
               mic {mic ? "armed" : "cut"}
+            </button>
+            <button
+              type="button"
+              className={
+                fullscreen
+                  ? "viz-btn viz-btn-active px-3 py-2 text-[11px] tracking-[0.18em] uppercase"
+                  : "viz-btn px-3 py-2 text-[11px] tracking-[0.18em] uppercase"
+              }
+              onClick={() => {
+                void toggleFullscreen()
+              }}
+              title={fullscreen ? "Salir de pantalla completa" : "Pantalla completa del navegador"}
+            >
+              {fullscreen ? "exit fs" : "fullscreen"}
             </button>
           </div>
 
