@@ -75,7 +75,7 @@ export function rhythmEnvelope(
         : beatStart + 60 / analysis.tempo
     const beatDur = Math.max(0.08, nextBeat - beatStart)
     const beatFrac = Math.min(1, Math.max(0, (sec - beatStart) / beatDur))
-    const kick = Math.exp(-beatFrac * 6.8)
+    const kick = Math.exp(-beatFrac * 4.2)
 
     let bar = kick * 0.35
     if (analysis.barsSec.length) {
@@ -87,7 +87,7 @@ export function rhythmEnvelope(
           : barStart + (60 / analysis.tempo) * 4
       const barDur = Math.max(0.2, nextBar - barStart)
       const barFrac = Math.min(1, Math.max(0, (sec - barStart) / barDur))
-      bar = Math.exp(-barFrac * 3.4)
+      bar = Math.exp(-barFrac * 2.0)
     }
 
     let section = 0.65
@@ -107,8 +107,8 @@ export function rhythmEnvelope(
 
   const beats = (progressMs / 60000) * bpmFallback
   return {
-    kick: Math.exp(-(beats % 1) * 6.5),
-    bar: Math.exp(-((beats * 0.25) % 1) * 3.2),
+    kick: Math.exp(-(beats % 1) * 4.0),
+    bar: Math.exp(-((beats * 0.25) % 1) * 1.8),
     section: 0.65,
     bpm: bpmFallback,
     synced: false as const,

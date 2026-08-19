@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { animate, createScope, scrambleText } from "animejs"
 import { MilkdropViz } from "./MilkdropViz"
+import { LyricsPlain, LyricsWheel } from "./LyricsWheel"
 import { ScrambleText } from "./ScrambleText"
 import {
   clearAnalysisCache,
@@ -30,7 +31,15 @@ import {
 import { vizGlowStyle, vizOverlayStyle } from "../lib/albumPalette"
 import { useAlbumPalette } from "../lib/useAlbumPalette"
 import { routeHref } from "../lib/route"
+import { useTrackLyrics, type LyricsSync } from "../lib/useTrackLyrics"
 import { emitWave } from "../lib/waveBus"
+import {
+  getVizMode,
+  nextVizMode,
+  readStoredVizMode,
+  storeVizMode,
+  type VizModeId,
+} from "../lib/vizModes"
 
 type Status = "standby" | "handshake" | "lock" | "lost" | "nak"
 
@@ -75,6 +84,8 @@ export function Tuner() {
   const [micState, setMicState] = useState<"off" | "live" | "denied">("off")
   const [transportBusy, setTransportBusy] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
+  const [lyrics, setLyrics] = useState(false)
+  const [vizMode, setVizMode] = useState<VizModeId>(() => readStoredVizMode())
   const meterRef = useRef<HTMLParagraphElement>(null)
   const meterPauseUntil = useRef(0)
 
@@ -128,6 +139,8 @@ export function Tuner() {
       analysis: snap.analysis,
     }
   }, [])
+
+  const getProgressMs = useCallback(() => getFrame().progressMs, [getFrame])
 
   const syncNowPlaying = useCallback(
     (next: NowPlaying | null) => {
@@ -286,6 +299,22 @@ export function Tuner() {
     setMic((prev) => !prev)
   }
 
+  const toggleLyrics = () => {
+    emitWave("commit")
+    setLyrics((prev) => !prev)
+  }
+
+  const cycleVizMode = () => {
+    emitWave("commit")
+    setVizMode((prev) => {
+      const next = nextVizMode(prev)
+      storeVizMode(next)
+      return next
+    })
+  }
+
+  const vizModeConfig = getVizMode(vizMode)
+
   const runTransport = async (action: () => Promise<void>, optimistic?: () => void) => {
     if (transportBusy || !linked) return
     setTransportBusy(true)
@@ -374,6 +403,7 @@ export function Tuner() {
 
   const palette = useAlbumPalette(now?.artUrl, true)
   const voice = playbackRef.current.voice
+  const { lyrics: trackLyrics, sync: lyricsSync } = useTrackLyrics(now, lyrics && linked)
 
   const SYNC_COPY: Record<AnalysisSync, string> = {
     loading: "SYNC · FETCH ANALYSIS…",
@@ -382,10 +412,53 @@ export function Tuner() {
     denied: "SYNC · ANALYSIS 403 · ESTIMATE",
   }
 
+  const LYRICS_COPY: Record<LyricsSync, string> = {
+    idle: "",
+    loading: "SYNC · LYRICS…",
+    synced: "SYNC · LRC · LRCLIB",
+    plain: "SYNC · PLAIN · LRCLIB",
+    instrumental: "SYNC · INSTRUMENTAL",
+    missing: "SYNC · NO LYRICS",
+    error: "SYNC · LYRICS ERR",
+  }
+
   const scrambleSignal = useMemo(
     () => `${now?.id ?? "idle"}-${palette.hot}-${palette.accent}`,
     [now?.id, palette.hot, palette.accent],
   )
+
+  const lyricsPanel =
+    lyrics && linked ? (
+      <aside className="w-full shrink-0 lg:flex lg:w-[min(100%,24rem)] lg:max-w-[34rem] xl:w-[min(100%,28rem)] lg:items-center lg:justify-center lg:self-stretch lg:py-2">
+        {lyricsSync === "loading" ? (
+          <p className="w-full text-center text-[11px] tracking-[0.16em] text-viz-muted/80 uppercase">
+            {LYRICS_COPY.loading}
+          </p>
+        ) : lyricsSync === "synced" && trackLyrics?.synced.length ? (
+          <LyricsWheel
+            lines={trackLyrics.synced}
+            getProgressMs={getProgressMs}
+            playing={playing}
+            scrambleKey={scrambleSignal}
+            large
+          />
+        ) : lyricsSync === "plain" && trackLyrics?.plain ? (
+          <LyricsPlain text={trackLyrics.plain} large />
+        ) : lyricsSync === "instrumental" ? (
+          <p className="w-full text-center text-[11px] tracking-[0.16em] text-viz-muted/80 uppercase">
+            {LYRICS_COPY.instrumental}
+          </p>
+        ) : now ? (
+          <p className="w-full text-center text-[11px] tracking-[0.16em] text-viz-muted/80 uppercase">
+            {LYRICS_COPY[lyricsSync === "error" ? "error" : "missing"]}
+          </p>
+        ) : (
+          <p className="w-full text-center text-[11px] tracking-[0.16em] text-viz-muted/80 uppercase">
+            SYNC · NO CARRIER
+          </p>
+        )}
+      </aside>
+    ) : null
 
   const statusText = `${STATUS_COPY[status]}${now && playing ? " · PLAYING" : now ? " · HOLD" : ""}`
 
@@ -403,10 +476,10 @@ export function Tuner() {
 
   const milkdropText =
     micState === "live"
-      ? "MIC + SYNTH · BLEND"
+      ? `MIC + SYNTH · ${vizModeConfig.label}`
       : micState === "denied"
-        ? "MIC DENIED · SYNTH FALLBACK"
-        : `${SYNC_COPY[analysisSync]} · ${playing ? "viz sync" : "viz idle"}`
+        ? `MIC DENIED · ${vizModeConfig.label}`
+        : `${SYNC_COPY[analysisSync]} · ${vizModeConfig.label}`
 
   useEffect(() => {
     const el = meterRef.current
@@ -428,15 +501,20 @@ export function Tuner() {
   }, [scrambleSignal, now?.id, analysisSync])
 
   return (
-    <div ref={shellRef} className="viz-theme fixed inset-0 overflow-hidden bg-viz-void">
+    <div
+      ref={shellRef}
+      className="viz-theme fixed inset-0 overflow-hidden bg-viz-void"
+      data-viz-mode={vizMode}
+    >
       <div className="absolute inset-0 z-0">
         <MilkdropViz
           getFrame={getFrame}
           live={linked && playing}
           mic={mic}
+          mode={vizMode}
           onMicState={handleMicState}
-          tintRgb={palette.hotRgb}
-          accentRgb={palette.accentRgb}
+          tintRgb={vizModeConfig.useAlbumPalette ? palette.hotRgb : undefined}
+          accentRgb={vizModeConfig.useAlbumPalette ? palette.accentRgb : undefined}
           scrambleKey={scrambleSignal}
         />
       </div>
@@ -452,9 +530,10 @@ export function Tuner() {
 
       <section
         ref={rootRef}
-        className="relative z-10 flex h-full flex-col justify-between gap-8 p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] md:p-8 md:pb-8"
+        className="relative z-10 flex h-full flex-col gap-8 p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] lg:flex-row lg:items-stretch lg:gap-6 md:p-8 md:pb-8"
       >
-        <div className="pointer-events-auto max-w-xl">
+        <div className="pointer-events-auto flex min-w-0 flex-1 flex-col justify-between gap-8">
+          <div className="max-w-xl">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <ScrambleText
               text="RX://SPOTIFY"
@@ -493,12 +572,13 @@ export function Tuner() {
               />
             ) : null}
           </div>
+          </div>
 
-          <div className="mt-5 flex flex-wrap gap-3">
+          <div className="viz-controls mt-5 flex w-full max-w-4xl flex-nowrap items-center gap-2 overflow-x-auto pb-0.5">
             {linked ? (
               <button
                 type="button"
-                className="viz-btn px-3 py-2 text-[11px] tracking-[0.18em] uppercase"
+                className="viz-btn shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase"
                 onClick={cut}
                 title="Cierra sesión OAuth y borra tokens guardados"
               >
@@ -520,8 +600,8 @@ export function Tuner() {
               type="button"
               className={
                 mic
-                  ? "viz-btn viz-btn-active px-3 py-2 text-[11px] tracking-[0.18em] uppercase"
-                  : "viz-btn px-3 py-2 text-[11px] tracking-[0.18em] uppercase"
+                  ? "viz-btn viz-btn-active shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase"
+                  : "viz-btn shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase"
               }
               onClick={toggleMic}
               title="Captura audio del micrófono para el visualizador (opcional)"
@@ -530,10 +610,35 @@ export function Tuner() {
             </button>
             <button
               type="button"
+              disabled={!linked}
+              className={
+                lyrics
+                  ? "viz-btn viz-btn-active shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase"
+                  : "viz-btn shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase disabled:opacity-40"
+              }
+              onClick={toggleLyrics}
+              title="Letras sincronizadas vía LRCLIB (flotantes a la derecha)"
+            >
+              lyrics {lyrics ? "armed" : "cut"}
+            </button>
+            <button
+              type="button"
+              className={
+                vizMode !== "original"
+                  ? "viz-btn viz-btn-active shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase"
+                  : "viz-btn shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase"
+              }
+              onClick={cycleVizMode}
+              title={vizModeConfig.description}
+            >
+              filter {vizModeConfig.label}
+            </button>
+            <button
+              type="button"
               className={
                 fullscreen
-                  ? "viz-btn viz-btn-active px-3 py-2 text-[11px] tracking-[0.18em] uppercase"
-                  : "viz-btn px-3 py-2 text-[11px] tracking-[0.18em] uppercase"
+                  ? "viz-btn viz-btn-active shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase"
+                  : "viz-btn shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase"
               }
               onClick={() => {
                 void toggleFullscreen()
@@ -544,6 +649,7 @@ export function Tuner() {
             </button>
           </div>
 
+          <div className="max-w-xl">
           {!linked ? (
             <p className="mt-3 max-w-md text-[10px] leading-relaxed tracking-[0.06em] text-viz-muted">
               Te lleva a Spotify para entrar con tu mail y contraseña. No tenés que pegar
@@ -558,7 +664,7 @@ export function Tuner() {
           ) : null}
         </div>
 
-        <div className="pointer-events-auto flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+        <div className="pointer-events-auto flex min-w-0 flex-1 flex-col gap-4 md:flex-row md:items-end md:justify-between">
           {now ? (
             <div className="viz-glass grid max-w-2xl grid-cols-[8rem_1fr] gap-x-5 rounded-sm p-5 md:grid-cols-[10rem_1fr] md:gap-x-6 md:p-6">
               <div className="viz-art row-start-1 w-full overflow-hidden rounded-sm">
@@ -642,12 +748,15 @@ export function Tuner() {
 
           <p className="text-[10px] tracking-[0.14em] text-viz-lime uppercase md:text-right">
             <ScrambleText
-              text={`RX://MILKDROP · ${milkdropText}`}
-              scrambleKey={`${scrambleSignal}-${milkdropText}`}
+              text={`RX://MILKDROP · ${milkdropText}${lyrics && lyricsSync !== "idle" ? ` · ${LYRICS_COPY[lyricsSync]}` : ""}`}
+              scrambleKey={`${scrambleSignal}-${milkdropText}-${lyricsSync}`}
               delay={120}
             />
           </p>
         </div>
+        </div>
+
+        {lyricsPanel}
       </section>
     </div>
   )

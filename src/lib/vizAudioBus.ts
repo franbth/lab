@@ -1,4 +1,5 @@
 import { createTunerSynth } from "./tunerSynth"
+import type { SynthProfile } from "./vizModes"
 
 export type MicResult = { ok: true } | { ok: false; error: string }
 
@@ -10,6 +11,7 @@ export type VizAudioBus = {
   synth: ReturnType<typeof createTunerSynth>
   micActive: () => boolean
   setMic: (on: boolean) => Promise<MicResult>
+  setVizProfile: (profile: SynthProfile) => void
   dispose: () => void
 }
 
@@ -38,6 +40,9 @@ export function createVizAudioBus(ctx: AudioContext): VizAudioBus {
     out,
     synth,
     micActive: () => micOn,
+    setVizProfile(profile) {
+      synth.setProfile(profile)
+    },
     async setMic(on) {
       if (!on) {
         teardownMic()
