@@ -1,5 +1,6 @@
 import type { TrackFrame } from "./trackWave"
 import { rhythmEnvelope } from "./trackAnalysis"
+import { VIZ_FOCUS } from "./vizFocusEq"
 
 export type SynthProfile = {
   kickHz: number
@@ -30,6 +31,9 @@ const TAU_FILTER = 0.12
 const TAU_GAIN = 0.08
 const TAU_MIX = 0.12
 const SMOOTH = 0.1
+
+/** Fundamental under the ~1070 Hz focus so saw harmonics hit the peaking EQ. */
+const CARRIER_HZ = VIZ_FOCUS.hz / 4
 
 const DEFAULT_PROFILE: SynthProfile = {
   kickHz: 1,
@@ -66,12 +70,13 @@ export function createTunerSynth(ctx: AudioContext): TunerSynth {
   noise.buffer = buffer
   noise.loop = true
 
+  // Bandpass sits on the focus band so Milkdrop reads energy around ~1.07 kHz.
   filter.type = "bandpass"
-  filter.frequency.value = 420
-  filter.Q.value = 0.8
+  filter.frequency.value = VIZ_FOCUS.hz
+  filter.Q.value = VIZ_FOCUS.q
 
   osc.type = "sawtooth"
-  osc.frequency.value = 110
+  osc.frequency.value = CARRIER_HZ
   mix.gain.value = 0.05
   noiseGain.gain.value = 0.02
 
@@ -102,8 +107,16 @@ export function createTunerSynth(ctx: AudioContext): TunerSynth {
     smoothSection = lerp(smoothSection, 0.65, smooth)
 
     const t = ctx.currentTime
-    osc.frequency.setTargetAtTime(92 + Math.sin(t * 0.35 * lfo) * 6, t, TAU_FREQ)
-    filter.frequency.setTargetAtTime(240 + Math.sin(t * 0.5 * lfo) * 40, t, TAU_FILTER)
+    osc.frequency.setTargetAtTime(
+      CARRIER_HZ + Math.sin(t * 0.35 * lfo) * 8,
+      t,
+      TAU_FREQ,
+    )
+    filter.frequency.setTargetAtTime(
+      VIZ_FOCUS.hz + Math.sin(t * 0.5 * lfo) * 48,
+      t,
+      TAU_FILTER,
+    )
     applyGain(0.06)
     noiseGain.gain.setTargetAtTime(0.018 * profile.noise, t, TAU_GAIN)
   }
@@ -131,14 +144,15 @@ export function createTunerSynth(ctx: AudioContext): TunerSynth {
       smoothSection = lerp(smoothSection, env.section, smooth)
 
       const t = ctx.currentTime
-      const hz = 55 + env.bpm * 0.9 + smoothKick * 18 * profile.kickHz
+      const hz =
+        CARRIER_HZ + env.bpm * 0.15 + smoothKick * 14 * profile.kickHz
       const level =
         (0.08 + smoothKick * 0.12 * profile.kickLevel + smoothBar * 0.06) *
         (0.7 + smoothSection * 0.45)
 
       osc.frequency.setTargetAtTime(hz, t, TAU_FREQ)
       filter.frequency.setTargetAtTime(
-        180 + env.bpm * 4 + smoothKick * 100 * profile.kickFilter,
+        VIZ_FOCUS.hz + smoothKick * 90 * profile.kickFilter + (env.bpm - 120) * 0.8,
         t,
         TAU_FILTER,
       )
