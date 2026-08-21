@@ -15,11 +15,43 @@ export type SpotifyTokens = {
 
 let handshake: Promise<boolean> | null = null
 
+function ensureTrailingSlash(href: string) {
+  return href.endsWith("/") ? href : `${href}/`
+}
+
+/**
+ * Spotify requires an exact redirect URI match. With Vite `base: './'` (used by
+ * the committed `site/` build on GitHub Pages), resolving against origin alone
+ * yields `https://franbth.github.io/` instead of `/lab/` — which Spotify rejects.
+ */
 export function redirectUri() {
-  const url = new URL(import.meta.env.BASE_URL, window.location.origin)
-  let href = url.href
-  if (!href.endsWith("/")) href += "/"
-  return href
+  const base = import.meta.env.BASE_URL as string
+
+  if (/^https?:\/\//i.test(base)) {
+    return ensureTrailingSlash(base)
+  }
+
+  // Absolute path base from CI (`/lab/`) — resolve against origin.
+  if (base.startsWith("/")) {
+    const url = new URL(base, window.location.origin)
+    if (url.hostname === "localhost") url.hostname = "127.0.0.1"
+    return ensureTrailingSlash(url.href)
+  }
+
+  // Relative base (`./`): resolve against the app directory, not the host root.
+  // `/lab` (no trailing slash) must become `/lab/`, not `/`.
+  const path = window.location.pathname
+  const dir = path.endsWith("/")
+    ? path
+    : /\.[^/]+$/.test(path)
+      ? path.replace(/\/[^/]+$/, "/") || "/"
+      : `${path}/`
+  const url = new URL(base, `${window.location.origin}${dir}`)
+  // Spotify rejects the `localhost` alias — always send 127.0.0.1 in local dev.
+  if (url.hostname === "localhost") url.hostname = "127.0.0.1"
+  url.search = ""
+  url.hash = ""
+  return ensureTrailingSlash(url.href)
 }
 
 export function getClientId() {
