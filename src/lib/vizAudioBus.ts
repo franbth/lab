@@ -1,5 +1,6 @@
 import { createTunerSynth } from "./tunerSynth"
 import type { VizSource } from "./audioSource"
+import { createVizFocusEq } from "./vizFocusEq"
 
 export type SourceResult = { ok: true } | { ok: false; error: string }
 
@@ -65,10 +66,17 @@ export function createVizAudioBus(
   ctx: AudioContext,
   options: VizAudioBusOptions = {},
 ): VizAudioBus {
+  // Sources sum here → peaking focus EQ → out (Milkdrop analyser only).
+  const sum = ctx.createGain()
+  sum.gain.value = 1
+  const focusEq = createVizFocusEq(ctx)
   const out = ctx.createGain()
   out.gain.value = 1
+  sum.connect(focusEq)
+  focusEq.connect(out)
+
   const synth = createTunerSynth(ctx)
-  synth.audioNode.connect(out)
+  synth.audioNode.connect(sum)
 
   let stream: MediaStream | null = null
   let node: MediaStreamAudioSourceNode | null = null
@@ -93,7 +101,7 @@ export function createVizAudioBus(
     gain = ctx.createGain()
     gain.gain.value = level
     node.connect(gain)
-    gain.connect(out)
+    gain.connect(sum)
   }
 
   const captureMic = async () => {
@@ -190,6 +198,8 @@ export function createVizAudioBus(
     dispose() {
       teardown()
       synth.dispose()
+      sum.disconnect()
+      focusEq.disconnect()
       out.disconnect()
     },
   }
