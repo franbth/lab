@@ -75,9 +75,10 @@ export function rhythmEnvelope(
         : beatStart + 60 / analysis.tempo
     const beatDur = Math.max(0.08, nextBeat - beatStart)
     const beatFrac = Math.min(1, Math.max(0, (sec - beatStart) / beatDur))
-    const kick = Math.exp(-beatFrac * 4.2)
+    // Sharp transient: peak at the beat, fall off fast so Milkdrop reads kicks.
+    const kick = Math.min(1, Math.exp(-beatFrac * 8.5) * 1.25)
 
-    let bar = kick * 0.35
+    let bar = kick * 0.45
     if (analysis.barsSec.length) {
       const bi = lastIndexAt(analysis.barsSec, sec)
       const barStart = bi >= 0 ? analysis.barsSec[bi]! : 0
@@ -87,7 +88,7 @@ export function rhythmEnvelope(
           : barStart + (60 / analysis.tempo) * 4
       const barDur = Math.max(0.2, nextBar - barStart)
       const barFrac = Math.min(1, Math.max(0, (sec - barStart) / barDur))
-      bar = Math.exp(-barFrac * 2.0)
+      bar = Math.min(1, Math.exp(-barFrac * 2.6) * 1.1)
     }
 
     let section = 0.65
@@ -107,8 +108,8 @@ export function rhythmEnvelope(
 
   const beats = (progressMs / 60000) * bpmFallback
   return {
-    kick: Math.exp(-(beats % 1) * 4.0),
-    bar: Math.exp(-((beats * 0.25) % 1) * 1.8),
+    kick: Math.min(1, Math.exp(-(beats % 1) * 8.0) * 1.25),
+    bar: Math.min(1, Math.exp(-((beats * 0.25) % 1) * 2.4) * 1.1),
     section: 0.65,
     bpm: bpmFallback,
     synced: false as const,

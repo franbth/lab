@@ -26,20 +26,22 @@ const IDLE: TrackFrame = {
   analysis: null,
 }
 
-const TAU_FREQ = 0.1
-const TAU_FILTER = 0.12
-const TAU_GAIN = 0.08
-const TAU_MIX = 0.12
+const TAU_FREQ = 0.08
+const TAU_FILTER = 0.09
+const TAU_GAIN = 0.03
+const TAU_MIX = 0.1
 const SMOOTH = 0.1
+/** Kick follows beats faster than the rest of the envelope. */
+const KICK_SMOOTH = 0.48
 
 /** Fundamental under the ~1070 Hz focus so saw harmonics hit the peaking EQ. */
 const CARRIER_HZ = VIZ_FOCUS.hz / 4
 
 const DEFAULT_PROFILE: SynthProfile = {
-  kickHz: 1,
-  kickFilter: 1,
-  kickLevel: 1,
-  noise: 1,
+  kickHz: 1.35,
+  kickFilter: 1.25,
+  kickLevel: 1.55,
+  noise: 1.2,
   smooth: 1,
   idleLfo: 1,
 }
@@ -139,25 +141,27 @@ export function createTunerSynth(ctx: AudioContext): TunerSynth {
 
       const env = rhythmEnvelope(frame.progressMs, voice.bpm, frame.analysis)
       const smooth = SMOOTH * profile.smooth
-      smoothKick = lerp(smoothKick, env.kick, smooth)
+      smoothKick = lerp(smoothKick, env.kick, KICK_SMOOTH * profile.smooth)
       smoothBar = lerp(smoothBar, env.bar, smooth)
       smoothSection = lerp(smoothSection, env.section, smooth)
 
       const t = ctx.currentTime
       const hz =
-        CARRIER_HZ + env.bpm * 0.15 + smoothKick * 14 * profile.kickHz
+        CARRIER_HZ + env.bpm * 0.15 + smoothKick * 28 * profile.kickHz
       const level =
-        (0.08 + smoothKick * 0.12 * profile.kickLevel + smoothBar * 0.06) *
-        (0.7 + smoothSection * 0.45)
+        (0.045 +
+          smoothKick * 0.28 * profile.kickLevel +
+          smoothBar * 0.05) *
+        (0.65 + smoothSection * 0.5)
 
       osc.frequency.setTargetAtTime(hz, t, TAU_FREQ)
       filter.frequency.setTargetAtTime(
-        VIZ_FOCUS.hz + smoothKick * 90 * profile.kickFilter + (env.bpm - 120) * 0.8,
+        VIZ_FOCUS.hz + smoothKick * 140 * profile.kickFilter + (env.bpm - 120) * 0.8,
         t,
         TAU_FILTER,
       )
       noiseGain.gain.setTargetAtTime(
-        voice.noise * 0.4 * (0.4 + smoothKick * 0.6) * profile.noise,
+        voice.noise * 0.55 * (0.25 + smoothKick * 1.1) * profile.noise,
         t,
         TAU_GAIN,
       )
