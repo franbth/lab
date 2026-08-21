@@ -153,7 +153,7 @@ export function paletteFromPrimary(primary: RGB): VizPalette {
   const l = clamp(base.l, 0.28, 0.72)
 
   const hot = hslToRgb(h, clamp(s * 1.05, 0.5, 0.98), clamp(l + 0.06, 0.4, 0.62))
-  const accentH = (h + 148) % 360
+  const accentH = (h + 180) % 360
   const accent = hslToRgb(
     accentH,
     clamp(Math.max(0.55, s * 0.75), 0.45, 0.95),

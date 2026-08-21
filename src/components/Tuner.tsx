@@ -33,13 +33,6 @@ import { useAlbumPalette } from "../lib/useAlbumPalette"
 import { routeHref } from "../lib/route"
 import { useTrackLyrics, type LyricsSync } from "../lib/useTrackLyrics"
 import { emitWave } from "../lib/waveBus"
-import {
-  getVizMode,
-  nextVizMode,
-  readStoredVizMode,
-  storeVizMode,
-  type VizModeId,
-} from "../lib/vizModes"
 
 type Status = "standby" | "handshake" | "lock" | "lost" | "nak"
 
@@ -85,7 +78,7 @@ export function Tuner() {
   const [transportBusy, setTransportBusy] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [lyrics, setLyrics] = useState(false)
-  const [vizMode, setVizMode] = useState<VizModeId>(() => readStoredVizMode())
+  const [presetShuffle, setPresetShuffle] = useState(0)
   const meterRef = useRef<HTMLParagraphElement>(null)
   const meterPauseUntil = useRef(0)
 
@@ -304,16 +297,10 @@ export function Tuner() {
     setLyrics((prev) => !prev)
   }
 
-  const cycleVizMode = () => {
+  const reshufflePreset = () => {
     emitWave("commit")
-    setVizMode((prev) => {
-      const next = nextVizMode(prev)
-      storeVizMode(next)
-      return next
-    })
+    setPresetShuffle((n) => n + 1)
   }
-
-  const vizModeConfig = getVizMode(vizMode)
 
   const runTransport = async (action: () => Promise<void>, optimistic?: () => void) => {
     if (transportBusy || !linked) return
@@ -476,10 +463,12 @@ export function Tuner() {
 
   const milkdropText =
     micState === "live"
-      ? `MIC + SYNTH · ${vizModeConfig.label}`
+      ? "MIC + SYNTH"
       : micState === "denied"
-        ? `MIC DENIED · ${vizModeConfig.label}`
-        : `${SYNC_COPY[analysisSync]} · ${vizModeConfig.label}`
+        ? "MIC DENIED"
+        : SYNC_COPY[analysisSync]
+
+  const presetSeed = `${now?.id ?? "idle"}-${presetShuffle}`
 
   useEffect(() => {
     const el = meterRef.current
@@ -504,17 +493,17 @@ export function Tuner() {
     <div
       ref={shellRef}
       className="viz-theme fixed inset-0 overflow-hidden bg-viz-void"
-      data-viz-mode={vizMode}
     >
       <div className="absolute inset-0 z-0">
         <MilkdropViz
           getFrame={getFrame}
           live={linked && playing}
           mic={mic}
-          mode={vizMode}
+          presetSeed={presetSeed}
+          bpm={voice?.bpm}
           onMicState={handleMicState}
-          tintRgb={vizModeConfig.useAlbumPalette ? palette.hotRgb : undefined}
-          accentRgb={vizModeConfig.useAlbumPalette ? palette.accentRgb : undefined}
+          tintRgb={palette.hotRgb}
+          accentRgb={palette.accentRgb}
           scrambleKey={scrambleSignal}
         />
       </div>
@@ -623,15 +612,11 @@ export function Tuner() {
             </button>
             <button
               type="button"
-              className={
-                vizMode !== "original"
-                  ? "viz-btn viz-btn-active shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase"
-                  : "viz-btn shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase"
-              }
-              onClick={cycleVizMode}
-              title={vizModeConfig.description}
+              className="viz-btn shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase"
+              onClick={reshufflePreset}
+              title="Cargar otro preset Milkdrop al azar"
             >
-              filter {vizModeConfig.label}
+              reshuffle
             </button>
             <button
               type="button"

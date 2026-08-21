@@ -1,30 +1,38 @@
 import { useEffect, useRef, useState } from "react"
 import type { TrackFrame } from "../lib/trackWave"
 import { createVizAudioBus, type VizAudioBus } from "../lib/vizAudioBus"
-import { applyModePreset, type MilkdropPreset } from "../lib/milkdropPreset"
-import { getVizMode, type VizModeId } from "../lib/vizModes"
+import {
+  listPatternPresetKeys,
+  pickRandomPresetKey,
+  softenPreset,
+  speedFromBpm,
+  type MilkdropPreset,
+} from "../lib/milkdropPreset"
 import { ScrambleText } from "./ScrambleText"
 
 type Props = {
   getFrame: () => TrackFrame
   live: boolean
   mic: boolean
-  mode: VizModeId
+  presetSeed: string
+  /** Track tempo for motion scale; defaults to ~120 when idle. */
+  bpm?: number
   onMicState?: (state: "off" | "live" | "denied") => void
-  tintRgb?: string
-  accentRgb?: string
+  tintRgb: string
+  accentRgb: string
   scrambleKey?: string
 }
 
 type Visualizer = {
   connectAudio: (node: AudioNode) => void
   loadPreset: (preset: object, blendTime: number) => void
-  setRendererSize: (width: number, height: number) => void
+  setRendererSize: (
+    width: number,
+    height: number,
+    opts?: { pixelRatio?: number; textureRatio?: number },
+  ) => void
   render: () => void
 }
-
-const PRESET_KEY =
-  "Flexi, martin + geiss - dedicated to the sherwin maxawow"
 
 type ButterchurnModule = {
   createVisualizer: (
@@ -43,6 +51,14 @@ type PresetsModule = {
   getPresets: () => Record<string, object>
 }
 
+/** CSS size × pixelRatio × textureRatio = internal Milkdrop framebuffer. */
+function vizResolution() {
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
+  // Cap overall scale ~3× on retina (2×1.5); 2× on 1× displays.
+  const textureRatio = pixelRatio >= 2 ? 1.5 : 2
+  return { pixelRatio, textureRatio }
+}
+
 function unwrapExport(mod: unknown, key: string) {
   let cur: unknown = mod
   for (let depth = 0; depth < 6; depth += 1) {
@@ -57,19 +73,18 @@ function unwrapExport(mod: unknown, key: string) {
   throw new Error(`${key} is not a function`)
 }
 
-function resolvePreset(presets: Record<string, object>, presetKey?: string) {
-  return (
-    (presetKey ? presets[presetKey] : undefined) ??
-    presets[PRESET_KEY] ??
-    Object.values(presets)[0]
-  )
-}
+const OVERLAY = {
+  colorOpacity: 0.42,
+  accentOpacity: 0.32,
+  multiplyOpacity: 0.14,
+} as const
 
 export function MilkdropViz({
   getFrame,
   live,
   mic,
-  mode,
+  presetSeed,
+  bpm = 120,
   onMicState,
   tintRgb,
   accentRgb,
@@ -82,21 +97,34 @@ export function MilkdropViz({
   const busRef = useRef<VizAudioBus | null>(null)
   const visualizerRef = useRef<Visualizer | null>(null)
   const presetsRef = useRef<Record<string, object> | null>(null)
+  const presetKeysRef = useRef<string[]>([])
+  const currentKeyRef = useRef<string | null>(null)
+  const appliedSpeedRef = useRef<number | null>(null)
   const onMicStateRef = useRef(onMicState)
   const [status, setStatus] = useState<"boot" | "ready" | "error">("boot")
   const [error, setError] = useState("")
-
-  const modeConfig = getVizMode(mode)
-  const overlayTint = modeConfig.useAlbumPalette ? tintRgb : modeConfig.overlay?.tintRgb
-  const overlayAccent = modeConfig.useAlbumPalette ? accentRgb : modeConfig.overlay?.accentRgb
-  const colorOpacity = modeConfig.overlay?.colorOpacity ?? 0.42
-  const accentOpacity = modeConfig.overlay?.accentOpacity ?? 0.32
-  const multiplyOpacity = modeConfig.overlay?.multiplyOpacity ?? 0.14
+  const [presetLabel, setPresetLabel] = useState("")
 
   liveRef.current = live
   micRef.current = mic
   frameRef.current = getFrame
   onMicStateRef.current = onMicState
+
+  const loadKey = (key: string, blend: number, speed: number) => {
+    const visualizer = visualizerRef.current
+    const presets = presetsRef.current
+    if (!visualizer || !presets) return false
+    const raw = presets[key]
+    if (!raw) {
+      console.warn(`[milkdrop] missing preset: ${key}`)
+      return false
+    }
+    currentKeyRef.current = key
+    appliedSpeedRef.current = speed
+    visualizer.loadPreset(softenPreset(raw as MilkdropPreset, speed), blend)
+    setPresetLabel(key)
+    return true
+  }
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -126,10 +154,11 @@ export function MilkdropViz({
         const butterchurn = unwrapExport(butterchurnMod, "createVisualizer") as ButterchurnModule
         const presetPack = unwrapExport(presetsMod, "getPresets") as PresetsModule
         const presets = presetPack.getPresets()
-        const preset = resolvePreset(presets)
-        if (!preset) throw new Error("no presets")
+        const keys = listPatternPresetKeys(presets)
+        if (keys.length === 0) throw new Error("no pattern presets")
 
         presetsRef.current = presets
+        presetKeysRef.current = keys
 
         await new Promise<void>((resolve) => {
           const tick = () => {
@@ -147,11 +176,12 @@ export function MilkdropViz({
         ctx = new AudioContext()
         bus = createVizAudioBus(ctx)
         busRef.current = bus
+        const { pixelRatio, textureRatio } = vizResolution()
         visualizer = butterchurn.createVisualizer(ctx, canvas, {
           width: canvas.clientWidth,
           height: canvas.clientHeight,
-          pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-          textureRatio: 1,
+          pixelRatio,
+          textureRatio,
         }) as Visualizer
         visualizerRef.current = visualizer
 
@@ -167,7 +197,8 @@ export function MilkdropViz({
           const width = canvas.clientWidth
           const height = canvas.clientHeight
           if (width > 0 && height > 0) {
-            visualizer?.setRendererSize(width, height)
+            const res = vizResolution()
+            visualizer?.setRendererSize(width, height, res)
           }
         }
         resize()
@@ -202,6 +233,9 @@ export function MilkdropViz({
       busRef.current = null
       visualizerRef.current = null
       presetsRef.current = null
+      presetKeysRef.current = []
+      currentKeyRef.current = null
+      appliedSpeedRef.current = null
       window.removeEventListener("pointerdown", wake)
       cancelAnimationFrame(raf)
       resizeObserver?.disconnect()
@@ -212,18 +246,34 @@ export function MilkdropViz({
   }, [])
 
   useEffect(() => {
-    const bus = busRef.current
     const visualizer = visualizerRef.current
     const presets = presetsRef.current
-    if (!bus || !visualizer || !presets || status !== "ready") return
+    const keys = presetKeysRef.current
+    if (!visualizer || !presets || keys.length === 0 || status !== "ready") return
 
-    const config = getVizMode(mode)
-    const raw = resolvePreset(presets, config.presetKey)
-    if (!raw) return
+    const key = pickRandomPresetKey(keys, currentKeyRef.current)
+    if (!key) return
 
-    visualizer.loadPreset(applyModePreset(raw as MilkdropPreset, config.presetTweak), 1.2)
-    bus.setVizProfile(config.synth)
-  }, [mode, status])
+    const speed = speedFromBpm(bpm)
+    const blend = currentKeyRef.current ? 1.5 : 0
+    loadKey(key, blend, speed)
+    // bpm intentionally omitted: tempo changes re-soften the same preset below
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reshuffle / track only
+  }, [presetSeed, status])
+
+  useEffect(() => {
+    if (status !== "ready") return
+    const key = currentKeyRef.current
+    if (!key) return
+
+    const speed = speedFromBpm(bpm)
+    const prev = appliedSpeedRef.current
+    if (prev != null && Math.abs(prev - speed) < 0.04) return
+
+    loadKey(key, 0.9, speed)
+    // loadKey closes over refs; only react to bpm/status
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bpm, status])
 
   useEffect(() => {
     const bus = busRef.current
@@ -246,44 +296,33 @@ export function MilkdropViz({
       ? "synth carrier · track sync"
       : "synth idle · arm mic or play on spotify"
 
+  const shortPreset =
+    presetLabel.length > 42 ? `${presetLabel.slice(0, 40)}…` : presetLabel
+
   return (
     <div className="relative h-full w-full">
+      <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full" aria-label="Milkdrop visualizer" />
       <div
-        className="viz-canvas-filter absolute inset-0"
-        style={{ filter: modeConfig.cssFilter === "none" ? undefined : modeConfig.cssFilter }}
-      >
-        <canvas ref={canvasRef} className="block h-full w-full" aria-label="Milkdrop visualizer" />
-      </div>
-      {overlayTint ? (
-        <>
-          <div
-            className="pointer-events-none absolute inset-0 mix-blend-color transition-[background-color,opacity] duration-[800ms] ease-in-out"
-            style={{
-              backgroundColor: `rgb(${overlayTint})`,
-              opacity: colorOpacity,
-            }}
-          />
-          {overlayAccent ? (
-            <div
-              className="pointer-events-none absolute inset-0 mix-blend-soft-light transition-[background-color,opacity] duration-[800ms] ease-in-out"
-              style={{
-                backgroundColor: `rgb(${overlayAccent})`,
-                opacity: accentOpacity,
-              }}
-            />
-          ) : null}
-          <div
-            className="pointer-events-none absolute inset-0 mix-blend-multiply transition-[background,opacity] duration-[800ms] ease-in-out"
-            style={{
-              opacity: multiplyOpacity,
-              background: `radial-gradient(ellipse at 30% 20%, rgb(${overlayTint} / 0.5), transparent 62%), radial-gradient(ellipse at 75% 85%, rgb(${overlayAccent ?? overlayTint} / 0.45), transparent 58%)`,
-            }}
-          />
-        </>
-      ) : null}
-      {modeConfig.crtScanlines ? (
-        <div className="viz-crt-scanlines pointer-events-none absolute inset-0" aria-hidden />
-      ) : null}
+        className="pointer-events-none absolute inset-0 mix-blend-color transition-[background-color,opacity] duration-[800ms] ease-in-out"
+        style={{
+          backgroundColor: `rgb(${tintRgb})`,
+          opacity: OVERLAY.colorOpacity,
+        }}
+      />
+      <div
+        className="pointer-events-none absolute inset-0 mix-blend-soft-light transition-[background-color,opacity] duration-[800ms] ease-in-out"
+        style={{
+          backgroundColor: `rgb(${accentRgb})`,
+          opacity: OVERLAY.accentOpacity,
+        }}
+      />
+      <div
+        className="pointer-events-none absolute inset-0 mix-blend-multiply transition-[background,opacity] duration-[800ms] ease-in-out"
+        style={{
+          opacity: OVERLAY.multiplyOpacity,
+          background: `radial-gradient(ellipse at 30% 20%, rgb(${tintRgb} / 0.5), transparent 62%), radial-gradient(ellipse at 75% 85%, rgb(${accentRgb} / 0.45), transparent 58%)`,
+        }}
+      />
       {status === "boot" ? (
         <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-[11px] tracking-[0.16em] text-viz-muted uppercase">
           boot RX://MILKDROP…
@@ -295,12 +334,22 @@ export function MilkdropViz({
         </p>
       ) : null}
       {status === "ready" ? (
-        <ScrambleText
-          text={carrierHint}
-          scrambleKey={`${scrambleKey ?? "idle"}-${carrierHint}`}
-          delay={320}
-          className="pointer-events-none absolute bottom-3 left-3 text-[10px] tracking-[0.14em] text-viz-lime/90 uppercase"
-        />
+        <div className="pointer-events-none absolute bottom-3 left-3 flex max-w-[min(100%,28rem)] flex-col gap-1">
+          <ScrambleText
+            text={carrierHint}
+            scrambleKey={`${scrambleKey ?? "idle"}-${carrierHint}`}
+            delay={320}
+            className="text-[10px] tracking-[0.14em] text-viz-lime/90 uppercase"
+          />
+          {shortPreset ? (
+            <ScrambleText
+              text={shortPreset}
+              scrambleKey={`${scrambleKey ?? "idle"}-preset-${shortPreset}`}
+              delay={420}
+              className="truncate text-[9px] tracking-[0.1em] text-viz-muted/80 uppercase"
+            />
+          ) : null}
+        </div>
       ) : null}
     </div>
   )

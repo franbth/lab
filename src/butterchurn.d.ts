@@ -2,7 +2,11 @@ declare module "butterchurn" {
   type Visualizer = {
     connectAudio: (node: AudioNode) => void
     loadPreset: (preset: object, blendTime: number) => void
-    setRendererSize: (width: number, height: number) => void
+    setRendererSize: (
+      width: number,
+      height: number,
+      opts?: { pixelRatio?: number; textureRatio?: number },
+    ) => void
     render: () => void
   }
 

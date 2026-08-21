@@ -1,12 +1,19 @@
 import type { TrackFrame } from "./trackWave"
 import { rhythmEnvelope } from "./trackAnalysis"
-import type { SynthProfile } from "./vizModes"
+
+export type SynthProfile = {
+  kickHz: number
+  kickFilter: number
+  kickLevel: number
+  noise: number
+  smooth: number
+  idleLfo: number
+}
 
 export type TunerSynth = {
   audioNode: AudioNode
   sync: (frame: TrackFrame, live: boolean) => void
   setCarrierMix: (mix: number) => void
-  setProfile: (profile: SynthProfile) => void
   dispose: () => void
 }
 
@@ -49,7 +56,7 @@ export function createTunerSynth(ctx: AudioContext): TunerSynth {
   let smoothKick = 0
   let smoothBar = 0
   let smoothSection = 0.65
-  let profile: SynthProfile = { ...DEFAULT_PROFILE }
+  const profile: SynthProfile = { ...DEFAULT_PROFILE }
 
   const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
   const data = buffer.getChannelData(0)
@@ -108,9 +115,6 @@ export function createTunerSynth(ctx: AudioContext): TunerSynth {
     setCarrierMix(mixLevel) {
       carrierMix = Math.max(0, Math.min(1, mixLevel))
       applyMix()
-    },
-    setProfile(next) {
-      profile = { ...next }
     },
     sync(frame, live) {
       if (carrierMix <= 0) return
