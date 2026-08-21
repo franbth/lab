@@ -33,6 +33,12 @@ import { useAlbumPalette } from "../lib/useAlbumPalette"
 import { routeHref } from "../lib/route"
 import { useTrackLyrics, type LyricsSync } from "../lib/useTrackLyrics"
 import { emitWave } from "../lib/waveBus"
+import {
+  BROWSER_LABEL,
+  detectBrowser,
+  supportsTabAudio,
+  type VizSource,
+} from "../lib/audioSource"
 
 type Status = "standby" | "handshake" | "lock" | "lost" | "nak"
 
@@ -73,8 +79,10 @@ export function Tuner() {
   const [now, setNow] = useState<NowPlaying | null>(null)
   const [error, setError] = useState("")
   const [analysisSync, setAnalysisSync] = useState<AnalysisSync>("estimate")
-  const [mic, setMic] = useState(false)
-  const [micState, setMicState] = useState<"off" | "live" | "denied">("off")
+  const [source, setSource] = useState<VizSource>("synth")
+  const [sourceError, setSourceError] = useState("")
+  const [browser] = useState(detectBrowser)
+  const [tabAudioReady] = useState(() => supportsTabAudio())
   const [transportBusy, setTransportBusy] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [lyrics, setLyrics] = useState(false)
@@ -82,9 +90,9 @@ export function Tuner() {
   const meterRef = useRef<HTMLParagraphElement>(null)
   const meterPauseUntil = useRef(0)
 
-  const handleMicState = useCallback((state: "off" | "live" | "denied") => {
-    setMicState(state)
-    if (state === "denied") setMic(false)
+  const handleSourceState = useCallback((next: VizSource, err?: string) => {
+    setSource(next)
+    setSourceError(err ?? "")
   }, [])
 
   const bindTrack = useCallback((track: NowPlaying) => {
@@ -287,9 +295,10 @@ export function Tuner() {
     emitWave("idle")
   }
 
-  const toggleMic = () => {
+  const pickSource = (next: VizSource) => {
     emitWave("commit")
-    setMic((prev) => !prev)
+    setSourceError("")
+    setSource((prev) => (prev === next ? "synth" : next))
   }
 
   const toggleLyrics = () => {
@@ -461,11 +470,21 @@ export function Tuner() {
       }`
     : ""
 
-  const milkdropText =
-    micState === "live"
-      ? "MIC + SYNTH"
-      : micState === "denied"
-        ? "MIC DENIED"
+  const SOURCE_ERROR_COPY: Record<string, string> = {
+    "capture denied": "AUDIO REAL DENEGADO",
+    "capture unsupported": `AUDIO REAL NO SOPORTADO EN ${BROWSER_LABEL[browser].toUpperCase()}`,
+    "share audio": "FALTA TILDAR COMPARTIR AUDIO",
+    "share ended": "CAPTURA CERRADA",
+    "mic denied": "MIC DENEGADO",
+    "mic unsupported": "MIC NO SOPORTADO",
+  }
+
+  const milkdropText = sourceError
+    ? (SOURCE_ERROR_COPY[sourceError] ?? `SRC ${sourceError.toUpperCase()}`)
+    : source === "tab"
+      ? "TAB AUDIO · PCM REAL"
+      : source === "mic"
+        ? "MIC + SYNTH"
         : SYNC_COPY[analysisSync]
 
   const presetSeed = `${now?.id ?? "idle"}-${presetShuffle}`
@@ -498,10 +517,10 @@ export function Tuner() {
         <MilkdropViz
           getFrame={getFrame}
           live={linked && playing}
-          mic={mic}
+          source={source}
           presetSeed={presetSeed}
           bpm={voice?.bpm}
-          onMicState={handleMicState}
+          onSourceState={handleSourceState}
           tintRgb={palette.hotRgb}
           accentRgb={palette.accentRgb}
           scrambleKey={scrambleSignal}
@@ -587,15 +606,32 @@ export function Tuner() {
             )}
             <button
               type="button"
+              disabled={!tabAudioReady}
               className={
-                mic
+                source === "tab"
+                  ? "viz-btn viz-btn-active shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase"
+                  : "viz-btn shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase disabled:opacity-40"
+              }
+              onClick={() => pickSource("tab")}
+              title={
+                tabAudioReady
+                  ? "Captura el audio real de la pestaña de Spotify · elegí la pestaña y tildá compartir audio"
+                  : `${BROWSER_LABEL[browser]} no captura audio de pestaña · usá mic o la simulación`
+              }
+            >
+              audio real {source === "tab" ? "armed" : "cut"}
+            </button>
+            <button
+              type="button"
+              className={
+                source === "mic"
                   ? "viz-btn viz-btn-active shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase"
                   : "viz-btn shrink-0 px-2.5 py-2 text-[10px] tracking-[0.14em] uppercase"
               }
-              onClick={toggleMic}
+              onClick={() => pickSource("mic")}
               title="Captura audio del micrófono para el visualizador (opcional)"
             >
-              mic {mic ? "armed" : "cut"}
+              mic {source === "mic" ? "armed" : "cut"}
             </button>
             <button
               type="button"

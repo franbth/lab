@@ -1,85 +1,168 @@
 import { createTunerSynth } from "./tunerSynth"
+import type { VizSource } from "./audioSource"
 
-export type MicResult = { ok: true } | { ok: false; error: string }
+export type SourceResult = { ok: true } | { ok: false; error: string }
 
-/** Synth level when mic is live — mic stays primary, synth adds rhythm. */
-const MIC_SYNTH_MIX = 0.38
+/** Synth carrier level per source — real PCM needs little or no synthetic help. */
+const CARRIER_MIX: Record<VizSource, number> = {
+  synth: 1,
+  mic: 0.38,
+  tab: 0,
+}
+
+const CAPTURE_GAIN: Record<"mic" | "tab", number> = {
+  mic: 1.15,
+  tab: 1,
+}
+
+type DisplayMediaOptions = {
+  audio?: boolean | (MediaTrackConstraints & { systemAudio?: "include" | "exclude" })
+  video?: boolean | (MediaTrackConstraints & { displaySurface?: string })
+  selfBrowserSurface?: "include" | "exclude"
+  preferCurrentTab?: boolean
+}
+
+export type VizAudioBusOptions = {
+  /** Fired when the browser ends the capture (user hit "stop sharing"). */
+  onCaptureEnded?: () => void
+}
 
 export type VizAudioBus = {
   out: GainNode
   synth: ReturnType<typeof createTunerSynth>
-  micActive: () => boolean
-  setMic: (on: boolean) => Promise<MicResult>
+  source: () => VizSource
+  setSource: (source: VizSource) => Promise<SourceResult>
   dispose: () => void
 }
 
-export function createVizAudioBus(ctx: AudioContext): VizAudioBus {
+function captureError(err: unknown, source: VizSource) {
+  const name = err instanceof Error ? err.name : ""
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+    return source === "tab" ? "capture denied" : "mic denied"
+  }
+  return err instanceof Error ? err.message : source
+}
+
+export function createVizAudioBus(
+  ctx: AudioContext,
+  options: VizAudioBusOptions = {},
+): VizAudioBus {
   const out = ctx.createGain()
   out.gain.value = 1
   const synth = createTunerSynth(ctx)
   synth.audioNode.connect(out)
 
-  let micStream: MediaStream | null = null
-  let micNode: MediaStreamAudioSourceNode | null = null
-  let micGain: GainNode | null = null
-  let micOn = false
+  let stream: MediaStream | null = null
+  let node: MediaStreamAudioSourceNode | null = null
+  let gain: GainNode | null = null
+  let current: VizSource = "synth"
 
-  const teardownMic = () => {
-    micNode?.disconnect()
-    micGain?.disconnect()
-    micStream?.getTracks().forEach((track) => track.stop())
-    micNode = null
-    micGain = null
-    micStream = null
-    micOn = false
+  const teardown = () => {
+    node?.disconnect()
+    gain?.disconnect()
+    stream?.getTracks().forEach((track) => {
+      track.onended = null
+      track.stop()
+    })
+    node = null
+    gain = null
+    stream = null
+  }
+
+  const attach = (next: MediaStream, level: number) => {
+    stream = next
+    node = ctx.createMediaStreamSource(next)
+    gain = ctx.createGain()
+    gain.gain.value = level
+    node.connect(gain)
+    gain.connect(out)
+  }
+
+  const captureMic = async () => {
+    if (typeof navigator.mediaDevices?.getUserMedia !== "function") {
+      throw new Error("mic unsupported")
+    }
+    const next = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      video: false,
+    })
+    attach(next, CAPTURE_GAIN.mic)
+  }
+
+  const captureTab = async () => {
+    if (typeof navigator.mediaDevices?.getDisplayMedia !== "function") {
+      throw new Error("capture unsupported")
+    }
+
+    const opts: DisplayMediaOptions = {
+      audio: {
+        systemAudio: "include",
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+      // Chromium only offers the "share audio" checkbox when video is requested.
+      video: { displaySurface: "browser" },
+      selfBrowserSurface: "exclude",
+    }
+    const next = await navigator.mediaDevices.getDisplayMedia(
+      opts as DisplayMediaStreamOptions,
+    )
+
+    const audioTrack = next.getAudioTracks()[0]
+    if (!audioTrack) {
+      next.getTracks().forEach((track) => track.stop())
+      throw new Error("share audio")
+    }
+
+    // Frames are never drawn, but the track has to stay alive to keep audio flowing.
+    next.getVideoTracks().forEach((track) => {
+      track.enabled = false
+    })
+
+    audioTrack.onended = () => {
+      if (current !== "tab") return
+      teardown()
+      current = "synth"
+      synth.setCarrierMix(CARRIER_MIX.synth)
+      options.onCaptureEnded?.()
+    }
+
+    attach(next, CAPTURE_GAIN.tab)
   }
 
   return {
     out,
     synth,
-    micActive: () => micOn,
-    async setMic(on) {
-      if (!on) {
-        teardownMic()
-        synth.setCarrierMix(1)
-        return { ok: true }
-      }
+    source: () => current,
+    async setSource(next) {
+      if (next === current && (next === "synth" || stream)) return { ok: true }
 
-      if (!navigator.mediaDevices?.getUserMedia) {
-        return { ok: false, error: "mic unsupported" }
+      teardown()
+
+      if (next === "synth") {
+        current = "synth"
+        synth.setCarrierMix(CARRIER_MIX.synth)
+        return { ok: true }
       }
 
       try {
-        teardownMic()
-        micStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: false,
-            noiseSuppression: false,
-            autoGainControl: false,
-          },
-          video: false,
-        })
-        micNode = ctx.createMediaStreamSource(micStream)
-        micGain = ctx.createGain()
-        micGain.gain.value = 1.15
-        micNode.connect(micGain)
-        micGain.connect(out)
-        micOn = true
-        synth.setCarrierMix(MIC_SYNTH_MIX)
-        if (ctx.state === "suspended") await ctx.resume()
-        return { ok: true }
+        if (next === "mic") await captureMic()
+        else await captureTab()
       } catch (err: unknown) {
-        teardownMic()
-        synth.setCarrierMix(1)
-        const name = err instanceof Error ? err.name : ""
-        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-          return { ok: false, error: "mic denied" }
-        }
-        return { ok: false, error: err instanceof Error ? err.message : "mic" }
+        teardown()
+        current = "synth"
+        synth.setCarrierMix(CARRIER_MIX.synth)
+        return { ok: false, error: captureError(err, next) }
       }
+
+      current = next
+      synth.setCarrierMix(CARRIER_MIX[next])
+      if (ctx.state === "suspended") await ctx.resume()
+      return { ok: true }
     },
     dispose() {
-      teardownMic()
+      teardown()
       synth.dispose()
       out.disconnect()
     },

@@ -8,16 +8,17 @@ import {
   speedFromBpm,
   type MilkdropPreset,
 } from "../lib/milkdropPreset"
+import type { VizSource } from "../lib/audioSource"
 import { ScrambleText } from "./ScrambleText"
 
 type Props = {
   getFrame: () => TrackFrame
   live: boolean
-  mic: boolean
+  source: VizSource
   presetSeed: string
   /** Track tempo for motion scale; defaults to ~120 when idle. */
   bpm?: number
-  onMicState?: (state: "off" | "live" | "denied") => void
+  onSourceState?: (source: VizSource, error?: string) => void
   tintRgb: string
   accentRgb: string
   scrambleKey?: string
@@ -82,17 +83,17 @@ const OVERLAY = {
 export function MilkdropViz({
   getFrame,
   live,
-  mic,
+  source,
   presetSeed,
   bpm = 120,
-  onMicState,
+  onSourceState,
   tintRgb,
   accentRgb,
   scrambleKey,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const liveRef = useRef(live)
-  const micRef = useRef(mic)
+  const sourceRef = useRef(source)
   const frameRef = useRef(getFrame)
   const busRef = useRef<VizAudioBus | null>(null)
   const visualizerRef = useRef<Visualizer | null>(null)
@@ -100,15 +101,15 @@ export function MilkdropViz({
   const presetKeysRef = useRef<string[]>([])
   const currentKeyRef = useRef<string | null>(null)
   const appliedSpeedRef = useRef<number | null>(null)
-  const onMicStateRef = useRef(onMicState)
+  const onSourceStateRef = useRef(onSourceState)
   const [status, setStatus] = useState<"boot" | "ready" | "error">("boot")
   const [error, setError] = useState("")
   const [presetLabel, setPresetLabel] = useState("")
 
   liveRef.current = live
-  micRef.current = mic
+  sourceRef.current = source
   frameRef.current = getFrame
-  onMicStateRef.current = onMicState
+  onSourceStateRef.current = onSourceState
 
   const loadKey = (key: string, blend: number, speed: number) => {
     const visualizer = visualizerRef.current
@@ -174,7 +175,9 @@ export function MilkdropViz({
         if (disposed) return
 
         ctx = new AudioContext()
-        bus = createVizAudioBus(ctx)
+        bus = createVizAudioBus(ctx, {
+          onCaptureEnded: () => onSourceStateRef.current?.("synth", "share ended"),
+        })
         busRef.current = bus
         const { pixelRatio, textureRatio } = vizResolution()
         visualizer = butterchurn.createVisualizer(ctx, canvas, {
@@ -187,10 +190,10 @@ export function MilkdropViz({
 
         visualizer.connectAudio(bus.out)
 
-        if (micRef.current) {
-          const micResult = await bus.setMic(true)
-          if (micResult.ok) onMicStateRef.current?.("live")
-          else onMicStateRef.current?.("denied")
+        if (sourceRef.current !== "synth") {
+          const result = await bus.setSource(sourceRef.current)
+          if (result.ok) onSourceStateRef.current?.(sourceRef.current)
+          else onSourceStateRef.current?.("synth", result.error)
         }
 
         const resize = () => {
@@ -278,23 +281,27 @@ export function MilkdropViz({
   useEffect(() => {
     const bus = busRef.current
     if (!bus || status !== "ready") return
+    if (bus.source() === source) return
 
-    void bus.setMic(mic).then((result) => {
+    void bus.setSource(source).then((result) => {
       if (result.ok) {
-        onMicStateRef.current?.(mic ? "live" : "off")
+        onSourceStateRef.current?.(source)
         return
       }
-      onMicStateRef.current?.("denied")
+      onSourceStateRef.current?.("synth", result.error)
     })
-  }, [mic, status])
+  }, [source, status])
 
-  const carrierHint = mic
-    ? live
-      ? "mic + synth · room audio + track sync"
-      : "mic + synth · room audio + idle carrier"
-    : live
-      ? "synth carrier · track sync"
-      : "synth idle · arm mic or play on spotify"
+  const carrierHint =
+    source === "tab"
+      ? "tab audio · pcm real de spotify"
+      : source === "mic"
+        ? live
+          ? "mic + synth · room audio + track sync"
+          : "mic + synth · room audio + idle carrier"
+        : live
+          ? "synth carrier · track sync"
+          : "synth idle · armá audio real o dale play en spotify"
 
   const shortPreset =
     presetLabel.length > 42 ? `${presetLabel.slice(0, 40)}…` : presetLabel
