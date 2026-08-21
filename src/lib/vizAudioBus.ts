@@ -1,6 +1,9 @@
 import { createTunerSynth } from "./tunerSynth"
 import type { VizSource } from "./audioSource"
 import { createVizFocusEq } from "./vizFocusEq"
+import { createVizKickEq } from "./vizKick"
+import { createKickAccent } from "./kickAccent"
+import type { TrackFrame } from "./trackWave"
 
 export type SourceResult = { ok: true } | { ok: false; error: string }
 
@@ -51,6 +54,8 @@ export type VizAudioBus = {
   synth: ReturnType<typeof createTunerSynth>
   source: () => VizSource
   setSource: (source: VizSource) => Promise<SourceResult>
+  /** Drive carrier + kick accent from the current track frame. */
+  sync: (frame: TrackFrame, live: boolean) => void
   dispose: () => void
 }
 
@@ -66,17 +71,22 @@ export function createVizAudioBus(
   ctx: AudioContext,
   options: VizAudioBusOptions = {},
 ): VizAudioBus {
-  // Sources sum here → peaking focus EQ → out (Milkdrop analyser only).
+  // Sources sum → kick EQ → presence EQ → out (Milkdrop analyser only).
   const sum = ctx.createGain()
   sum.gain.value = 1
+  const kickEq = createVizKickEq(ctx)
   const focusEq = createVizFocusEq(ctx)
   const out = ctx.createGain()
   out.gain.value = 1
-  sum.connect(focusEq)
+  sum.connect(kickEq)
+  kickEq.connect(focusEq)
   focusEq.connect(out)
 
   const synth = createTunerSynth(ctx)
   synth.audioNode.connect(sum)
+
+  const kick = createKickAccent(ctx)
+  kick.audioNode.connect(sum)
 
   let stream: MediaStream | null = null
   let node: MediaStreamAudioSourceNode | null = null
@@ -195,10 +205,16 @@ export function createVizAudioBus(
       if (ctx.state === "suspended") await ctx.resume()
       return { ok: true }
     },
+    sync(frame, live) {
+      synth.sync(frame, live)
+      kick.sync(frame, live, current)
+    },
     dispose() {
       teardown()
       synth.dispose()
+      kick.dispose()
       sum.disconnect()
+      kickEq.disconnect()
       focusEq.disconnect()
       out.disconnect()
     },

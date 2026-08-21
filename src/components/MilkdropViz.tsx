@@ -216,7 +216,7 @@ export function MilkdropViz({
         const loop = () => {
           if (disposed || !visualizer || !bus) return
           const frame = frameRef.current()
-          bus.synth.sync(frame, liveRef.current)
+          bus.sync(frame, liveRef.current)
           visualizer.render()
           raf = requestAnimationFrame(loop)
         }
