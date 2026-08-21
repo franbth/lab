@@ -174,7 +174,7 @@ export function MilkdropViz({
         })
         if (disposed) return
 
-        ctx = new AudioContext()
+        ctx = new AudioContext({ latencyHint: "interactive" })
         bus = createVizAudioBus(ctx, {
           onCaptureEnded: () => onSourceStateRef.current?.("synth", "share ended"),
         })

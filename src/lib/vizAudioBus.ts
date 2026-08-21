@@ -10,9 +10,27 @@ const CARRIER_MIX: Record<VizSource, number> = {
   tab: 0,
 }
 
+const LOW_LATENCY_AUDIO = {
+  echoCancellation: false,
+  noiseSuppression: false,
+  autoGainControl: false,
+  // Chromium may honor this on some paths; ignored elsewhere.
+  latency: 0,
+} as const
+
 const CAPTURE_GAIN: Record<"mic" | "tab", number> = {
   mic: 1.15,
   tab: 1,
+}
+
+async function hardenCaptureTrack(track: MediaStreamTrack) {
+  try {
+    await track.applyConstraints({
+      ...LOW_LATENCY_AUDIO,
+    } as MediaTrackConstraints)
+  } catch {
+    /* browser ignored — keep going */
+  }
 }
 
 type DisplayMediaOptions = {
@@ -83,9 +101,11 @@ export function createVizAudioBus(
       throw new Error("mic unsupported")
     }
     const next = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      audio: { ...LOW_LATENCY_AUDIO },
       video: false,
     })
+    const track = next.getAudioTracks()[0]
+    if (track) await hardenCaptureTrack(track)
     attach(next, CAPTURE_GAIN.mic)
   }
 
@@ -97,12 +117,16 @@ export function createVizAudioBus(
     const opts: DisplayMediaOptions = {
       audio: {
         systemAudio: "include",
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
+        ...LOW_LATENCY_AUDIO,
       },
-      // Chromium only offers the "share audio" checkbox when video is requested.
-      video: { displaySurface: "browser" },
+      // Video is required for Chromium's "share audio" checkbox; keep the
+      // stream as light as possible — we never draw frames.
+      video: {
+        displaySurface: "browser",
+        frameRate: { max: 1 },
+        width: { max: 16 },
+        height: { max: 16 },
+      },
       selfBrowserSurface: "exclude",
     }
     const next = await navigator.mediaDevices.getDisplayMedia(
@@ -114,6 +138,8 @@ export function createVizAudioBus(
       next.getTracks().forEach((track) => track.stop())
       throw new Error("share audio")
     }
+
+    await hardenCaptureTrack(audioTrack)
 
     // Frames are never drawn, but the track has to stay alive to keep audio flowing.
     next.getVideoTracks().forEach((track) => {
